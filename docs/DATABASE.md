@@ -2,6 +2,37 @@
 
 Seluruh **19 tabel** menggunakan InnoDB. Hubungan toko dan pemasok dipisahkan. `toko` menunjukkan penjual yang tampil di marketplace, sementara `vendor` memasok unit yang dicatat saat pengadaan.
 
+## Diagram phpMyAdmin
+
+Buka **rasentra-uas-pbd → Designer**. Pilih halaman sesuai alur yang ingin diperiksa. Gambar di bawah bisa dibuka langsung tanpa menjalankan aplikasi.
+
+| Halaman | Isi |
+|---|---|
+| [Diagram lengkap](images/erd-lengkap.png) | 19 tabel InnoDB dan 2 view. Pengadaan di kiri, pengguna dan produk di tengah, penjualan dan katalog di kanan. |
+| [01 – Margin dan transaksi](images/erd-margin.png) | Pengaturan petugas, pesanan, nota, dan harga per produk. |
+| [02 – Pengadaan, penerimaan dan retur](images/erd-pengadaan.png) | Perjalanan stok dari vendor sampai retur. |
+| [03 – Toko dan pengiriman digital](images/erd-pengiriman.png) | Pemilik toko, produk, pesanan, dan alokasi akses digital. |
+| [04 – Katalog dan stok](images/erd-stok.png) | Harga dasar, kartu stok, stok digital, dan kedua view katalog. |
+
+phpMyAdmin menyimpan posisi tabel terpisah dari skema aplikasi. Untuk memulihkan susunan ini pada instalasi lain, pastikan `phpmyadmin.pma__pdf_pages` dan `phpmyadmin.pma__table_coords` tersedia, lalu impor [rasentra-designer.sql](phpmyadmin/rasentra-designer.sql) dengan akun yang boleh menulis ke kedua tabel tersebut. Skrip opsional ini mengembalikan posisi objek pada lima halaman bernama sama, termasuk posisi yang sebelumnya dipindah manual. Nomor halaman dapat berbeda antarinstalasi.
+
+## Cara kerja margin
+
+[Sakelar Blade](../resources/views/staff/partials/margin.blade.php#L8-L14) mengirim `margin_aktif=1` saat dicentang. Saat dimatikan, kolom tersembunyi mengirim `0`. Persentase boleh tetap tersimpan, misalnya 10%, tetapi tambahan harga menjadi Rp0.
+
+| Tindakan petugas | Kode Laravel | Penyimpanan di MySQL |
+|---|---|---|
+| Menyimpan **Margin bawaan** | [StaffController::saveMargin](../app/Http/Controllers/StaffController.php#L221-L233) | Setiap perubahan menambah baris `margin_penjualan`. [Katalog](../database/sql/03_objek_sql.sql#L53-L70) membaca `status` dan `persen` dari ID terbaru, termasuk ketika statusnya 0. |
+| Membuat **nota manual** | [StaffController::storeSale](../app/Http/Controllers/StaffController.php#L235-L257) | Pilihan **Margin untuk nota ini** berlaku untuk semua produk pada satu nota. Pengaturan bawaan tetap sama. |
+| Memperbarui **pesanan web** | [TradeService::create dan reprice](../app/Services/TradeService.php#L67-L119) | Checkout menyalin tarif ke `pesanan.margin_aktif` dan `margin_persen`. Selama statusnya `menunggu`, petugas bisa mengubah satu pesanan. Sistem menghitung ulang `item_pesanan.harga_satuan` dan `pesanan.total`, lalu menaikkan `versi`. |
+| Menerima pembayaran | [TradeService::pay](../app/Services/TradeService.php#L121-L150) | [Prosedur penjualan](../database/sql/03_objek_sql.sql#L414-L429) memakai nilai transaksi. Nilai `0` mematikan margin meski bawaan aktif. Hanya `NULL` yang mengambil nilai bawaan melalui `COALESCE`. |
+
+[Fungsi fn_harga_jual](../database/sql/03_objek_sql.sql#L32-L42) menghitung tambahan dari harga dasar penjual (`barang.harga`). Jika aktif, MySQL membulatkan `harga_dasar × (100 + persen) / 100` ke rupiah terdekat per unit. Jika nonaktif, harga jual sama dengan harga dasar. Harga satuan kemudian dikalikan jumlah produk.
+
+Contohnya, bila harga dasar Rp90.000 dan bawaan 10%, pembeli membayar Rp99.000. Jika petugas mematikan margin hanya untuk pesanan itu lalu memilih **Perbarui tagihan**, totalnya menjadi Rp90.000. Pesanan baru tetap mengikuti bawaan 10%.
+
+Untuk mengetahui tambahan yang benar-benar dikenakan pada nota lama, baca `penjualan.margin_aktif`, `margin_persen`, `total_dasar`, `nilai_margin`, dan `total_nilai`. [Nilai margin](../database/sql/03_objek_sql.sql#L459-L486) adalah selisih antara subtotal penjualan dan total harga dasar sebelum biaya operasional. Kolom `idmargin_penjualan` menunjuk kebijakan saat nota dicatat. Tarif pada nota dapat berbeda bila petugas mengubahnya untuk satu transaksi.
+
 ## Pemetaan ERD praktikum
 
 | Kelompok | Tabel | Aturan |

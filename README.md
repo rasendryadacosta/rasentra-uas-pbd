@@ -31,6 +31,8 @@ Rasentra mempertemukan beberapa toko digital dalam satu katalog. Pembeli bisa me
 
 ## Margin per transaksi
 
+[Diagram phpMyAdmin](docs/DATABASE.md#diagram-phpmyadmin) · [Alur margin dari Blade ke MySQL](docs/DATABASE.md#cara-kerja-margin)
+
 Petugas menentukan tambahan harga dari **harga dasar yang ditetapkan penjual**. Perhitungan ini memakai persentase atas harga dasar (markup). Nilai margin menunjukkan selisih kotor sebelum biaya operasional.
 
 | Harga dasar | Pengaturan | Tambahan | Dibayar pembeli |
