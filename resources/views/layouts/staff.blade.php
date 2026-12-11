@@ -1,0 +1,25 @@
+@extends('layouts.panel')
+@section('body')
+<nav class="staff-nav" aria-label="Menu petugas">
+    <div class="wrap staff-links">
+        @foreach([
+            'staff.dashboard' => 'Ringkasan',
+            'staff.products' => 'Produk',
+            'staff.orders' => 'Pesanan web',
+            'staff.sales' => 'Penjualan',
+            'staff.access' => 'Stok digital',
+            'staff.procurement' => 'Pengadaan',
+            'staff.receipts' => 'Penerimaan',
+            'staff.returns' => 'Retur',
+            'staff.stock' => 'Kartu Stok',
+        ] as $staffRoute => $label)
+            <a @class(['active' => request()->routeIs($staffRoute, $staffRoute . '.*')])
+                href="{{ route($staffRoute) }}">{{ $label }}</a>
+        @endforeach
+    </div>
+</nav>
+<main class="staff-main"><div class="wrap">
+    @include('partials.feedback')
+    @yield('content')
+</div></main>
+@endsection
