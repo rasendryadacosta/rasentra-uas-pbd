@@ -1,6 +1,13 @@
 # Basis data Rasentra
 
-Seluruh **19 tabel** menggunakan InnoDB. Hubungan toko dan pemasok dipisahkan. `toko` menunjukkan penjual yang tampil di marketplace, sementara `vendor` memasok unit yang dicatat saat pengadaan.
+Seluruh **19 tabel** menggunakan InnoDB. `toko` berisi satu profil Rasentra dan nomor konsultasi. `vendor` menyimpan data pemasok untuk pengadaan. Pemasok tidak memiliki akun panel.
+
+## Satu toko dan satu pengelola
+
+- [Skema](../database/sql/01_schema.sql#L15-L51) membatasi ID toko ke 1 melalui `ck_toko_tunggal` dan primary key. Kolom `toko.iduser` merujuk ke akun pemilik.
+- Akun pengelola memakai `idrole=1`, pembeli memakai `idrole=3`. Indeks unik `uk_satu_pengelola` menghasilkan 1 untuk pengelola dan NULL untuk pembeli. MySQL mengizinkan banyak nilai NULL dalam indeks unik. Hanya satu akun bisa memiliki peran pengelola.
+- [Login pengelola](../app/Http/Controllers/StaffSessionController.php) dan [middleware](../app/Http/Middleware/EnsureStaff.php) memeriksa peran sekaligus kepemilikan toko. [Pendaftaran pembeli](../app/Http/Controllers/AccountController.php) selalu membuat akun pembeli. Tamu dapat membeli tanpa baris baru di `user`.
+- [Skrip pembaruan](../database/upgrades/01_toko_tunggal.sql) mempertahankan ID produk, salinan nama toko saat transaksi lunas, isi stok terenkripsi, nominal, dan tautan struk lama. Barang baru otomatis masuk ke satu toko.
 
 ## Diagram phpMyAdmin
 
@@ -9,7 +16,7 @@ Buka **rasentra-uas-pbd → Designer**. Pilih halaman sesuai alur yang ingin dip
 | Halaman | Isi |
 |---|---|
 | [Diagram lengkap](images/erd-lengkap.png) | 19 tabel InnoDB dan 2 view. Pengadaan di kiri, pengguna dan produk di tengah, penjualan dan katalog di kanan. |
-| [01 – Margin dan transaksi](images/erd-margin.png) | Pengaturan petugas, pesanan, nota, dan harga per produk. |
+| [01 – Margin dan transaksi](images/erd-margin.png) | Pengaturan pengelola, pesanan, nota, dan harga per produk. |
 | [02 – Pengadaan, penerimaan dan retur](images/erd-pengadaan.png) | Perjalanan stok dari vendor sampai retur. |
 | [03 – Toko dan pengiriman digital](images/erd-pengiriman.png) | Pemilik toko, produk, pesanan, dan alokasi akses digital. |
 | [04 – Katalog dan stok](images/erd-stok.png) | Harga dasar, kartu stok, stok digital, dan kedua view katalog. |
@@ -20,18 +27,18 @@ phpMyAdmin menyimpan posisi tabel terpisah dari skema aplikasi. Untuk memulihkan
 
 [Sakelar Blade](../resources/views/staff/partials/margin.blade.php#L8-L14) mengirim `margin_aktif=1` saat dicentang. Saat dimatikan, kolom tersembunyi mengirim `0`. Persentase boleh tetap tersimpan, misalnya 10%, tetapi tambahan harga menjadi Rp0.
 
-| Tindakan petugas | Kode Laravel | Penyimpanan di MySQL |
+| Tindakan pengelola | Kode Laravel | Penyimpanan di MySQL |
 |---|---|---|
 | Menyimpan **Margin bawaan** | [StaffController::saveMargin](../app/Http/Controllers/StaffController.php#L221-L233) | Setiap perubahan menambah baris `margin_penjualan`. [Katalog](../database/sql/03_objek_sql.sql#L53-L70) membaca `status` dan `persen` dari ID terbaru, termasuk ketika statusnya 0. |
 | Membuat **nota manual** | [StaffController::storeSale](../app/Http/Controllers/StaffController.php#L235-L257) | Pilihan **Margin untuk nota ini** berlaku untuk semua produk pada satu nota. Pengaturan bawaan tetap sama. |
-| Memperbarui **pesanan web** | [TradeService::create dan reprice](../app/Services/TradeService.php#L67-L119) | Checkout menyalin tarif ke `pesanan.margin_aktif` dan `margin_persen`. Selama statusnya `menunggu`, petugas bisa mengubah satu pesanan. Sistem menghitung ulang `item_pesanan.harga_satuan` dan `pesanan.total`, lalu menaikkan `versi`. |
-| Menerima pembayaran | [TradeService::pay](../app/Services/TradeService.php#L121-L150) | [Prosedur penjualan](../database/sql/03_objek_sql.sql#L414-L429) memakai nilai transaksi. Nilai `0` mematikan margin meski bawaan aktif. Hanya `NULL` yang mengambil nilai bawaan melalui `COALESCE`. |
+| Memperbarui **pesanan web** | [TradeService::create dan reprice](../app/Services/TradeService.php#L67-L119) | Checkout menyalin tarif ke `pesanan.margin_aktif` dan `margin_persen`. Selama statusnya `menunggu`, pengelola bisa mengubah satu pesanan. Sistem menghitung ulang `item_pesanan.harga_satuan` dan `pesanan.total`, lalu menaikkan `versi`. |
+| Menerima pembayaran | [TradeService::pay](../app/Services/TradeService.php#L121-L156) | [Prosedur penjualan](../database/sql/03_objek_sql.sql#L414-L429) memakai nilai transaksi. Nilai `0` mematikan margin meski bawaan aktif. Hanya `NULL` yang mengambil nilai bawaan melalui `COALESCE`. |
 
-[Fungsi fn_harga_jual](../database/sql/03_objek_sql.sql#L32-L42) menghitung tambahan dari harga dasar penjual (`barang.harga`). Jika aktif, MySQL membulatkan `harga_dasar × (100 + persen) / 100` ke rupiah terdekat per unit. Jika nonaktif, harga jual sama dengan harga dasar. Harga satuan kemudian dikalikan jumlah produk.
+[Fungsi fn_harga_jual](../database/sql/03_objek_sql.sql#L32-L42) menghitung tambahan dari harga dasar produk (`barang.harga`). Jika aktif, MySQL membulatkan `harga_dasar × (100 + persen) / 100` ke rupiah terdekat per unit. Jika nonaktif, harga jual sama dengan harga dasar. Harga satuan kemudian dikalikan jumlah produk.
 
-Contohnya, bila harga dasar Rp90.000 dan bawaan 10%, pembeli membayar Rp99.000. Jika petugas mematikan margin hanya untuk pesanan itu lalu memilih **Perbarui tagihan**, totalnya menjadi Rp90.000. Pesanan baru tetap mengikuti bawaan 10%.
+Contohnya, bila harga dasar Rp90.000 dan bawaan 10%, pembeli membayar Rp99.000. Jika pengelola mematikan margin hanya untuk pesanan itu lalu memilih **Perbarui tagihan**, totalnya menjadi Rp90.000. Pesanan baru tetap mengikuti bawaan 10%.
 
-Untuk mengetahui tambahan yang benar-benar dikenakan pada nota lama, baca `penjualan.margin_aktif`, `margin_persen`, `total_dasar`, `nilai_margin`, dan `total_nilai`. [Nilai margin](../database/sql/03_objek_sql.sql#L459-L486) adalah selisih antara subtotal penjualan dan total harga dasar sebelum biaya operasional. Kolom `idmargin_penjualan` menunjuk kebijakan saat nota dicatat. Tarif pada nota dapat berbeda bila petugas mengubahnya untuk satu transaksi.
+Untuk mengetahui tambahan yang benar-benar dikenakan pada nota lama, baca `penjualan.margin_aktif`, `margin_persen`, `total_dasar`, `nilai_margin`, dan `total_nilai`. [Nilai margin](../database/sql/03_objek_sql.sql#L459-L486) adalah selisih antara subtotal penjualan dan total harga dasar sebelum biaya operasional. Kolom `idmargin_penjualan` menunjuk kebijakan saat nota dicatat. Tarif pada nota dapat berbeda bila pengelola mengubahnya untuk satu transaksi.
 
 ## Pemetaan ERD praktikum
 
@@ -40,10 +47,10 @@ Untuk mengetahui tambahan yang benar-benar dikenakan pada nota lama, baca `penju
 | Master | `role`, `user`, `vendor`, `satuan`, `barang`, `margin_penjualan` | Satu produk milik satu toko. Satu pengguna memiliki satu peran. Setiap perubahan tarif bawaan menambah baris kebijakan. |
 | Pengadaan | `pengadaan`, `detail_pengadaan` | Satu pengadaan ke satu vendor dapat berisi beberapa produk. |
 | Penerimaan | `penerimaan`, `detail_penerimaan` | Satu pengadaan diterima penuh satu kali. Status draf belum mengubah stok. |
-| Penjualan | `penjualan`, `detail_penjualan` | Satu nota dapat memuat beberapa toko. Harga, nama produk dan nama toko disalin pada saat transaksi. |
+| Penjualan | `penjualan`, `detail_penjualan` | Satu nota dapat memuat beberapa produk. Harga, nama produk dan nama toko disalin pada saat transaksi. |
 | Retur | `retur`, `detail_retur` | Setiap baris mengacu pada detail penerimaan asal dan dibatasi oleh sisa penerimaan dan saldo. |
 | Mutasi | `kartu_stok` | Jenis M, J, R menunjukkan penerimaan, penjualan dan retur. `idtransaksi` merujuk dokumen sesuai jenisnya. |
-| Tambahan marketplace | `toko`, `pesanan`, `item_pesanan`, `stok_digital` | Memisahkan toko, tagihan sebelum pembayaran, rincian tagihan, dan unit akses yang dienkripsi. |
+| Tambahan toko web | `toko`, `pesanan`, `item_pesanan`, `stok_digital` | Memisahkan toko, tagihan sebelum pembayaran, rincian tagihan, dan unit akses yang dienkripsi. |
 
 ```mermaid
 erDiagram
@@ -72,7 +79,7 @@ erDiagram
     toko ||--o{ item_pesanan : menawarkan
     pesanan |o--o| penjualan : dibayar
     margin_penjualan ||--o{ penjualan : acuan
-    user ||--o{ penjualan : petugas
+    user ||--o{ penjualan : pengelola
     penjualan ||--|{ detail_penjualan : berisi
     toko ||--o{ detail_penjualan : menjual
     barang ||--o{ detail_penjualan : terjual
@@ -82,16 +89,16 @@ erDiagram
 
 ## Dari pesanan sampai struk
 
-1. [View katalog](../database/sql/03_objek_sql.sql) membaca kebijakan dengan ID terbaru, termasuk saat statusnya 0. [View etalase](../database/sql/05_marketplace.sql) memakai nilai terkecil antara saldo stok dan jumlah akses yang belum terpakai.
-2. Checkout memeriksa kembali ID, toko, jumlah dan harga di server. Harga dasar diambil dari `barang.harga`. Nilai tersebut merupakan harga dasar yang ditentukan penjual, sehingga bisa berbeda dengan harga beli pada pengadaan. Pesanan berstatus `menunggu` belum memesan unit stok secara eksklusif.
+1. [View katalog](../database/sql/03_objek_sql.sql) membaca kebijakan dengan ID terbaru, termasuk saat statusnya 0. [View etalase](../database/sql/05_toko_web.sql) memakai nilai terkecil antara saldo stok dan jumlah akses yang belum terpakai.
+2. Checkout memeriksa kembali ID, toko, jumlah dan harga di server. Harga dasar diambil dari `barang.harga`. Nilai tersebut merupakan harga dasar yang ditentukan pengelola, sehingga bisa berbeda dengan harga beli pada pengadaan. Pesanan berstatus `menunggu` belum memesan unit stok secara eksklusif.
 3. Perubahan margin per pesanan mengambil kunci `FOR UPDATE`, menghitung ulang seluruh baris dengan `fn_harga_jual` dan menaikkan versi tagihan. Pembayaran dari versi lama ditolak.
 4. Saat pembayaran, [TradeService](../app/Services/TradeService.php) mengunci pesanan dan memanggil `sp_catat_penjualan`. Prosedur memproses produk menurut ID. [DigitalStock](../app/Services/DigitalStock.php) mengunci dan menautkan satu unit akses per unit terjual. Semuanya memakai satu transaksi database. Kesalahan di satu baris membatalkan seluruh nota. Permintaan pembayaran ulang atas pesanan lunas tidak membuat nota baru.
-5. Untuk penjualan web, petugas pertama bertindak sebagai pencatat sistem. `pesanan.idpembeli` dapat kosong untuk tamu. Penautan setelah pembayaran memerlukan token struk dan akun dengan email yang sesuai. Nomor nota saja tidak memberi akses.
+5. Untuk penjualan web, akun pemilik Rasentra menjadi pencatat transaksi. `pesanan.idpembeli` dapat kosong untuk tamu. Penautan setelah pembayaran memerlukan token struk dan akun dengan email yang sesuai. Nomor nota saja tidak memberi akses.
 6. `sp_simpan_penjualan` merupakan pembungkus mandiri untuk latihan SQL. Gunakan halaman aplikasi untuk transaksi lengkap dengan pengiriman akses. Pemanggilan prosedur mandiri langsung di klien SQL hanya memproses nota dan kartu stok.
 
 ## Pemeriksaan di DBeaver
 
-Jalankan setelah instalasi. Kueri berikut hanya membaca data.
+Jalankan setelah instalasi. Kueri berikut hanya membaca data. Untuk demo, buka [tujuh kueri siap pakai](demo/demonstrasi.sql).
 
 ```sql
 USE `rasentra-uas-pbd`;

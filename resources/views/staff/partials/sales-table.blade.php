@@ -1,7 +1,7 @@
 @if(count($sales))
     <div class="table-scroll">
         <table class="data-table">
-            <thead><tr><th scope="col">Nota</th><th scope="col">Waktu</th><th scope="col">Petugas</th><th scope="col">Margin</th><th scope="col" class="num">Nilai margin</th><th scope="col" class="num">Total</th></tr></thead>
+            <thead><tr><th scope="col">Nota</th><th scope="col">Waktu</th><th scope="col">Pengelola</th><th scope="col">Margin</th><th scope="col" class="num">Nilai margin</th><th scope="col" class="num">Total</th></tr></thead>
             <tbody>
                 @foreach($sales as $entry)
                     <tr>

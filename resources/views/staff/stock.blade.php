@@ -10,7 +10,7 @@
             <select name="idbarang">
                 <option value="">Semua barang</option>
                 @foreach($products as $product)
-                    <option value="{{ $product->idbarang }}" @selected((string) $productId === (string) $product->idbarang)>{{ $product->nama }} · {{ $product->nama_toko }}</option>
+                    <option value="{{ $product->idbarang }}" @selected((string) $productId === (string) $product->idbarang)>{{ $product->nama }}</option>
                 @endforeach
             </select>
         </label>
@@ -31,7 +31,7 @@
                             $code = $movement->jenis_transaksi;
                         @endphp
                         <tr>
-                            <td>{{ $movement->created_at }}</td><td class="wrap-cell">{{ $movement->nama }}<br><small class="muted">{{ $movement->nama_toko }}</small></td>
+                            <td>{{ $movement->created_at }}</td><td class="wrap-cell">{{ $movement->nama }}</td>
                             <td>
                                 @if(isset($stockRoutes[$code]))
                                     <a href="{{ route($stockRoutes[$code], $movement->idtransaksi) }}">{{ $stockLabels[$code] }} #{{ $movement->idtransaksi }}</a>

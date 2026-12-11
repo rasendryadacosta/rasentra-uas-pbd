@@ -1,6 +1,6 @@
 @if($product->pengiriman === 'konsultasi')
     @php($wa = preg_replace('/\D/', '', (string)$product->whatsapp))
-    <a class="btn outline" target="_blank" rel="noopener noreferrer" href="https://wa.me/{{ $wa }}?text={{ rawurlencode('Halo '.$product->nama_toko.', saya ingin menanyakan jadwal untuk '.$product->nama.' di Rasentra.') }}"><svg class="ico"><use href="#chat"/></svg>Tanya jadwal</a>
+    <a class="btn outline" target="_blank" rel="noopener noreferrer" href="https://wa.me/{{ $wa }}?text={{ rawurlencode('Halo Rasentra, saya ingin menanyakan jadwal untuk '.$product->nama.'.') }}"><svg class="ico"><use href="#chat"/></svg>Tanya jadwal</a>
 @elseif($product->stok > 0)
     <form action="{{ route('cart.add', $product->idbarang) }}" method="post">
         @csrf

@@ -24,6 +24,5 @@
             <a class="link" href="{{ route('buyer.login', array_filter(['daftar'=>$register ? null : 1, 'token'=>$token])) }}">{{ $register ? 'Masuk' : 'Daftar' }}</a>
         </p>
     </div>
-    <a class="link" href="{{ route('login') }}">Masuk sebagai penjual atau petugas</a>
 </div>
 @endsection

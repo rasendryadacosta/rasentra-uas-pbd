@@ -14,16 +14,14 @@ class ShopController
     public function index(Request $request)
     {
         $q = mb_substr(trim((string) $request->string('q')), 0, 80);
-        $categories = config('marketplace.categories');
+        $categories = config('store.categories');
         $kind = (string) $request->string('jenis');
         $kind = isset($categories[$kind]) ? $kind : '';
-        $shopId = max(0, $request->integer('toko'));
-        $shops = DB::select('SELECT idtoko, nama FROM toko ORDER BY nama');
-        $products = DB::select("SELECT * FROM vw_etalase WHERE (nama LIKE ? OR nama_toko LIKE ? OR kategori LIKE ?)
-            AND (?='' OR jenis=?) AND (?=0 OR idtoko=?) ORDER BY idbarang",
-            ["%$q%", "%$q%", "%$q%", $kind, $kind, $shopId, $shopId]);
+        $products = DB::select("SELECT * FROM vw_etalase WHERE (nama LIKE ? OR kategori LIKE ?)
+            AND (?='' OR jenis=?) ORDER BY idbarang",
+            ["%$q%", "%$q%", $kind, $kind]);
 
-        return view('catalog', compact('products', 'q', 'kind', 'shopId', 'categories', 'shops'));
+        return view('catalog', compact('products', 'q', 'kind', 'categories'));
     }
 
     public function product(int $id)
@@ -125,7 +123,7 @@ class ShopController
 
     public function pay(Request $request, string $token)
     {
-        abort_unless(app()->environment('local', 'testing') && config('marketplace.demo_payment'), 403);
+        abort_unless(app()->environment('local', 'testing') && config('store.demo_payment'), 403);
         $request->validate(['versi' => 'required|integer|min:1']);
         $this->trade->pay($token, $request->integer('versi'), session('buyer.iduser'));
 

@@ -17,15 +17,6 @@
             @if($editing) @method('PUT') @endif
             <div class="fields">
                 <label class="field"><span>Nama produk</span><input name="nama" maxlength="45" required value="{{ old('nama', $editing->nama ?? '') }}" placeholder="Misalnya, Editing Premium 30 Hari"></label>
-                <label class="field">
-                    <span>Toko</span>
-                    <select name="idtoko" required>
-                        <option value="">Pilih toko</option>
-                        @foreach($shops as $shop)
-                            <option value="{{ $shop->idtoko }}" @selected((string) old('idtoko', $editing->idtoko ?? '') === (string) $shop->idtoko)>{{ $shop->nama }}</option>
-                        @endforeach
-                    </select>
-                </label>
                 <label class="field"><span>Deskripsi</span><textarea name="deskripsi" maxlength="500" required>{{ old('deskripsi', $editing->deskripsi ?? '') }}</textarea></label>
                 <label class="field">
                     <span>Pengiriman</span>
@@ -78,7 +69,7 @@
                     <tbody>
                         @foreach($products as $product)
                             <tr>
-                                <td class="wrap-cell">@if($product->status)<a href="{{ route('product', $product->idbarang) }}">{{ $product->nama }}</a>@else<strong>{{ $product->nama }}</strong>@endif<br><small class="muted">{{ $product->nama_toko }}</small></td>
+                                <td class="wrap-cell">@if($product->status)<a href="{{ route('product', $product->idbarang) }}">{{ $product->nama }}</a>@else<strong>{{ $product->nama }}</strong>@endif</td>
                                 <td>{{ $categories[$product->jenis] ?? $product->jenis }}<br><small class="muted">{{ $delivery[$product->pengiriman] }}</small></td>
                                 <td class="num">Rp{{ number_format($product->harga, 0, ',', '.') }}</td><td class="num">{{ $product->pengiriman === 'konsultasi' ? '—' : $product->stok }}</td>
                                 <td><span @class(['status','good' => $product->status])>{{ $product->status ? 'Aktif' : 'Nonaktif' }}</span></td>

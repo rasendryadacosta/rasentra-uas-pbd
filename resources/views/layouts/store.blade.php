@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#0b382c">
     <meta name="referrer" content="no-referrer">
-    <title>@yield('title', 'Marketplace produk digital') · Rasentra</title>
+    <title>@yield('title', 'Toko produk digital') · Rasentra</title>
     <link rel="icon" href="{{ asset('store/r.svg') }}" type="image/svg+xml">
     <link rel="preload" href="{{ asset('fonts/inter.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ asset('css/store.css') }}">
@@ -19,7 +19,8 @@
         <a class="nav-catalog" href="{{ route('catalog') }}#katalog">Katalog</a>
         <form action="{{ route('catalog') }}#katalog" role="search" class="search" method="get">
             <svg class="ico"><use href="#search"/></svg>
-            <input aria-label="Cari produk" name="q" type="search" placeholder="Cari aplikasi atau layanan" value="{{ $q ?? '' }}" maxlength="80">
+            @if(!empty($kind))<input type="hidden" name="jenis" value="{{ $kind }}">@endif
+            <input aria-label="Cari produk" name="q" type="search" placeholder="Cari produk atau kategori" value="{{ $q ?? '' }}" maxlength="80">
             <button type="submit" aria-label="Cari"><svg class="ico"><use href="#right"/></svg></button>
         </form>
         <div class="nav-right">
@@ -37,9 +38,7 @@
                     </div>
                 </details>
             @elseif(session('staff.iduser'))
-                <a href="{{ route('staff.dashboard') }}" class="btn small">Panel petugas</a>
-            @elseif(session('seller.idtoko'))
-                <a href="{{ route('seller.dashboard') }}" class="btn small">Toko saya</a>
+                <a href="{{ route('staff.dashboard') }}" class="btn small">Panel pengelola</a>
             @else
                 <a class="btn small" href="{{ route('buyer.login', isset($order) && $order->status === 'lunas' && !$order->idpembeli ? ['token'=>$order->token] : []) }}">Masuk</a>
             @endif
@@ -62,7 +61,7 @@
         <a class="brand" href="{{ route('catalog') }}"><img src="{{ asset('store/r.svg') }}" width="25" height="25" alt="">Rasentra</a>
         <a href="{{ route('catalog') }}#katalog">Katalog</a>
         <a href="{{ session('buyer.username') ? route('buyer.history') : route('buyer.login') }}">Riwayat pembelian</a>
-        <a href="{{ route('login') }}">Penjual &amp; petugas</a>
+        <a href="{{ route('login') }}">Pengelola</a>
     </div>
 </footer>
 @stack('scripts')

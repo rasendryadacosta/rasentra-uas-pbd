@@ -10,7 +10,7 @@
 </div>
 <section class="panel note-layout">
     <div class="note-meta">
-        <span>Petugas <strong>{{ $sale->username }}</strong></span>
+        <span>Pengelola <strong>{{ $sale->username }}</strong></span>
         <span>Waktu <strong>{{ $sale->waktu }}</strong></span>
     </div>
     @include('staff.partials.item-detail')
@@ -30,7 +30,7 @@
         @foreach($items as $item)
             @if(!empty($access[$item->idbarang]))
                 <details class="delivery">
-                    <summary>{{ $item->nama }} · {{ $item->nama_toko }} ({{ $item->jumlah }})</summary>
+                    <summary>{{ $item->nama }} ({{ $item->jumlah }})</summary>
                     @foreach($access[$item->idbarang] as $value)
                         <pre>{{ $value }}</pre>
                     @endforeach

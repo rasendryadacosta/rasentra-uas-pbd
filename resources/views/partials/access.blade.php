@@ -1,13 +1,13 @@
 <section class="panel">
     <h2>Tambah akses</h2>
-    <form action="{{ route($target) }}" method="post" class="fields" autocomplete="off">
+    <form action="{{ route('staff.access.store') }}" method="post" class="fields" autocomplete="off">
         @csrf
         <label class="field"><span>Produk digital</span>
             <select name="idbarang" required>
                 <option value="">Pilih produk</option>
                 @foreach($products as $p)
                     @continue($p->pengiriman === 'konsultasi')
-                    <option value="{{ $p->idbarang }}" data-kind="{{ $p->pengiriman }}">{{ $p->nama }} · {{ $p->nama_toko }} ({{ $p->pengiriman }})</option>
+                    <option value="{{ $p->idbarang }}" data-kind="{{ $p->pengiriman }}">{{ $p->nama }} ({{ $p->pengiriman }})</option>
                 @endforeach
             </select>
         </label>

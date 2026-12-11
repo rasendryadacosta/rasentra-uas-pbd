@@ -1,7 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccountController;
-use App\Http\Controllers\MarketPanelController;
+use App\Http\Controllers\StorePanelController;
 use App\Http\Controllers\ShopController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\StaffSessionController;
@@ -28,20 +28,13 @@ Route::get('/login', [StaffSessionController::class, 'create'])->name('login');
 Route::post('/login', [StaffSessionController::class, 'store'])->middleware('throttle:8,1')->name('login.store');
 Route::post('/logout', [StaffSessionController::class, 'destroy'])->name('logout');
 
-Route::prefix('penjual')->name('seller.')->middleware('staff:seller')->group(function () {
-    Route::get('/', [MarketPanelController::class, 'seller'])->name('dashboard');
-    Route::post('/profil', [MarketPanelController::class, 'profile'])->name('profile');
-    Route::post('/produk', [MarketPanelController::class, 'offer'])->name('offer');
-    Route::patch('/produk/{id}', [MarketPanelController::class, 'edit'])->whereNumber('id')->name('edit');
-    Route::post('/akses', [MarketPanelController::class, 'addAccess'])->name('access.store');
-});
-
 Route::middleware('staff')->group(function () {
+    Route::patch('/petugas/toko', [StorePanelController::class, 'profile'])->name('staff.profile');
     Route::post('/petugas/margin', [StaffController::class, 'saveMargin'])->name('staff.margin');
-    Route::get('/petugas/pesanan', [MarketPanelController::class, 'orders'])->name('staff.orders');
-    Route::patch('/petugas/pesanan/{id}', [MarketPanelController::class, 'reprice'])->whereNumber('id')->name('staff.orders.update');
-    Route::get('/petugas/akses', [MarketPanelController::class, 'access'])->name('staff.access');
-    Route::post('/petugas/akses', [MarketPanelController::class, 'addAccess'])->name('staff.access.store');
+    Route::get('/petugas/pesanan', [StorePanelController::class, 'orders'])->name('staff.orders');
+    Route::patch('/petugas/pesanan/{id}', [StorePanelController::class, 'reprice'])->whereNumber('id')->name('staff.orders.update');
+    Route::get('/petugas/akses', [StorePanelController::class, 'access'])->name('staff.access');
+    Route::post('/petugas/akses', [StorePanelController::class, 'addAccess'])->name('staff.access.store');
 
     Route::prefix('petugas')->name('staff.')->group(function () {
         Route::get('/', [StaffController::class, 'dashboard'])->name('dashboard');

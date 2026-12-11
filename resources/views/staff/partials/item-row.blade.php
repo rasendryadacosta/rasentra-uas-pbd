@@ -6,7 +6,7 @@
                 <option value="">Pilih barang</option>
                 @foreach($eligible as $detail)
                     <option value="{{ $detail->iddetail_penerimaan }}" data-receipt="{{ $detail->idpenerimaan }}" @selected((string) ($item['iddetail_penerimaan'] ?? '') === (string) $detail->iddetail_penerimaan)>
-                        {{ $detail->nama }} · {{ $detail->nama_toko }} (bisa retur {{ min($detail->sisa, $detail->stok) }})
+                        {{ $detail->nama }} (bisa retur {{ min($detail->sisa, $detail->stok) }})
                     </option>
                 @endforeach
             </select>
@@ -18,7 +18,7 @@
                 <option value="">Pilih barang</option>
                 @foreach($products as $product)
                     <option value="{{ $product->idbarang }}" data-base="{{ $product->harga_dasar }}" @selected((string) ($item['idbarang'] ?? '') === (string) $product->idbarang)>
-                        {{ $product->nama }} · {{ $product->nama_toko }}{{ $mode === 'sale' ? ' · dasar Rp' . number_format($product->harga_dasar, 0, ',', '.') . ' · stok ' . $product->stok : '' }}
+                        {{ $product->nama }}{{ $mode === 'sale' ? ' · dasar Rp' . number_format($product->harga_dasar, 0, ',', '.') . ' · stok ' . $product->stok : '' }}
                     </option>
                 @endforeach
             </select>

@@ -18,7 +18,7 @@ class TradeService
     private function record(int $staffId, array $items, bool $enabled, string $rate): int
     {
         // Prosedur internal tidak melakukan COMMIT sendiri. Kalau kode akses habis,
-        // nota, kartu stok, dan alokasi dari semua toko ikut dibatalkan.
+        // nota, kartu stok, dan alokasi seluruh akses ikut dibatalkan.
         $lines = array_map(fn ($item) => [
             'idbarang' => (int) $item['idbarang'], 'jumlah' => (int) $item['jumlah'],
         ], array_values($items));
@@ -129,10 +129,14 @@ class TradeService
                     $this->reject('Total pesanan telah berubah. Periksa kembali sebelum membayar.');
                 }
                 $items = DB::select('SELECT * FROM item_pesanan WHERE idpesanan=? ORDER BY idbarang', [$order->idpesanan]);
-                $staff = DB::selectOne('SELECT iduser FROM user WHERE idrole=1 ORDER BY iduser LIMIT 1');
+                $staff = DB::selectOne('SELECT u.iduser FROM user u JOIN toko t ON t.iduser=u.iduser
+                    WHERE u.idrole=1 AND t.idtoko=1');
+                if (! $staff) {
+                    $this->reject('Pengelola toko belum tersedia. Pembayaran belum diproses.');
+                }
                 $sale = $this->record((int) $staff->iduser, array_map(fn ($p) => (array) $p, $items),
                     (bool) $order->margin_aktif, $order->margin_persen);
-                // Harga dasar dan pemilik produk dapat berubah sejak checkout.
+                // Harga dasar dan rincian produk dapat berubah sejak checkout.
                 // Bandingkan tiap baris supaya dua selisih tidak saling menutupi.
                 $different = DB::selectOne('SELECT COUNT(*) AS n FROM detail_penjualan d
                     JOIN item_pesanan i ON i.idbarang=d.idbarang AND i.idpesanan=?

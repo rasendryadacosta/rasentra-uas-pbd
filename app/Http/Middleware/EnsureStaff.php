@@ -9,16 +9,25 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnsureStaff
 {
-    public function handle(Request $request, Closure $next, string $role = 'staff'): Response
+    public function handle(Request $request, Closure $next): Response
     {
-        if (! session("$role.iduser")) {
+        $id = $request->session()->get('staff.iduser');
+        if (! $id) {
             return redirect()->guest(route('login'));
         }
-        $allowed = $role === 'seller'
-            ? DB::selectOne('SELECT u.iduser FROM user u JOIN toko t ON t.iduser=u.iduser
-                WHERE u.iduser=? AND u.idrole=2 AND t.idtoko=?', [session('seller.iduser'), session('seller.idtoko')])
-            : DB::selectOne('SELECT iduser FROM user WHERE iduser=? AND idrole=1', [session('staff.iduser')]);
-        abort_unless($allowed, 403);
+
+        // Hak pengelola harus tetap valid meskipun kepemilikan berubah selama sesi.
+        $owner = DB::selectOne('SELECT u.iduser FROM user u JOIN toko t ON t.iduser = u.iduser
+            WHERE u.iduser = ? AND u.idrole = 1 AND t.idtoko = 1', [$id]);
+        if (! $owner) {
+            $request->session()->forget('staff');
+            abort(403);
+        }
+
+        // ID toko ditentukan di server. Jangan salin input akses digital ke sesi validasi.
+        if ($request->has('idtoko')) {
+            return back()->withErrors(['idtoko' => 'ID toko tidak boleh dikirim lewat formulir.']);
+        }
 
         return $next($request);
     }

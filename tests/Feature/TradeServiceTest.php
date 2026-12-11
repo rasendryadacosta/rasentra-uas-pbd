@@ -28,18 +28,18 @@ class TradeServiceTest extends TestCase
 
         // Dua produk sementara menjaga uji tetap bisa diulang meski stok demo sudah terjual.
         $this->policy(true, '10.00');
-        $this->ai = $this->product(1, 'A', 90000);
-        $this->editing = $this->product(2, 'D', 44545);
+        $this->ai = $this->product('A', 90000);
+        $this->editing = $this->product('D', 44545);
         $this->receiveProducts();
     }
 
-    public function test_total_per_produk_dan_pembulatan_per_unit_di_dua_toko(): void
+    public function test_keranjang_berbagai_produk_rasentra_dan_pembulatan_per_unit(): void
     {
         $cart = [$this->ai => 1, $this->editing => 2];
         $products = $this->trade->basket($cart);
         $this->assertSame([99000, 49000], array_column($products, 'harga_jual'));
         $this->assertSame([99000, 98000], array_column($products, 'subtotal'));
-        $this->assertSame([1, 2], array_column($products, 'idtoko'));
+        $this->assertSame([1, 1], array_column($products, 'idtoko'));
 
         $token = $this->checkout($cart);
         $this->trade->pay($token, 1, null);
@@ -50,6 +50,33 @@ class TradeServiceTest extends TestCase
         $access = $this->stock->forSale($sale->idpenjualan);
         $this->assertCount(1, $access[$this->ai]);
         $this->assertCount(2, array_unique($access[$this->editing]));
+    }
+
+    public function test_checkout_keranjang_web_memuat_dua_produk_dan_beli_sekarang_tetap_terpisah(): void
+    {
+        $this->post('/keranjang/'.$this->ai)->assertRedirect(route('cart'));
+        $this->post('/keranjang/'.$this->editing)->assertRedirect(route('cart'));
+        $this->get('/keranjang')->assertOk()->assertViewHas('total', 148000);
+
+        $direct = $this->get('/checkout?beli='.$this->editing)->assertOk()->assertViewHas('total', 49000);
+        $this->post('/checkout', [
+            'beli' => $this->editing, 'email' => 'langsung@example.com', 'quote' => $direct->viewData('quote'),
+        ])->assertSessionHasNoErrors()->assertRedirect()
+            ->assertSessionHas('cart', [$this->ai => 1, $this->editing => 1]);
+
+        $cart = $this->get('/checkout')->assertOk()->assertViewHas('total', 148000);
+        $response = $this->post('/checkout', [
+            'email' => 'keranjang@example.com', 'quote' => $cart->viewData('quote'),
+        ])->assertSessionHasNoErrors()->assertRedirect()->assertSessionMissing('cart');
+        $token = basename($response->headers->get('Location'));
+        $order = $this->order($token);
+        $this->assertNull($order->idpembeli);
+        $this->assertSame(148000, $order->total);
+        $rows = DB::select('SELECT idbarang, idtoko, subtotal FROM item_pesanan WHERE idpesanan=? ORDER BY idbarang',
+            [$order->idpesanan]);
+        $this->assertSame([$this->ai, $this->editing], array_column($rows, 'idbarang'));
+        $this->assertSame([1, 1], array_column($rows, 'idtoko'));
+        $this->assertSame([99000, 49000], array_column($rows, 'subtotal'));
     }
 
     public function test_petugas_bisa_memilih_margin_desimal_atau_mematikannya_per_nota(): void
@@ -184,11 +211,11 @@ class TradeServiceTest extends TestCase
             [$rate, (int) $enabled]);
     }
 
-    private function product(int $store, string $category, int $price): int
+    private function product(string $category, int $price): int
     {
         $name = 'Uji-'.bin2hex(random_bytes(8));
-        DB::insert('INSERT INTO barang (nama, jenis, idsatuan, harga, idtoko) VALUES (?, ?, 1, ?, ?)',
-            [$name, $category, $price, $store]);
+        DB::insert('INSERT INTO barang (nama, jenis, idsatuan, harga, idtoko) VALUES (?, ?, 1, ?, 1)',
+            [$name, $category, $price]);
         $id = (int) DB::getPdo()->lastInsertId();
         foreach ([1, 2] as $unit) {
             $this->stock->add($id, $name.'-'.$unit);

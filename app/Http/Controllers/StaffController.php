@@ -27,28 +27,28 @@ class StaffController
             'SELECT COUNT(*) AS produk, COALESCE(SUM(stok), 0) AS stok,
              (SELECT COUNT(*) FROM penjualan) AS penjualan,
              (SELECT COALESCE(SUM(nilai_margin), 0) FROM penjualan) AS margin
-             FROM vw_katalog_barang',
+             FROM vw_katalog_barang WHERE idtoko = 1',
         );
         $recent = $this->saleRows();
 
-        return view('staff.dashboard', compact('summary', 'recent'));
+        $shop = DB::selectOne('SELECT whatsapp FROM toko WHERE idtoko = 1');
+
+        return view('staff.dashboard', compact('summary', 'recent', 'shop'));
     }
 
     public function products(): View
     {
         // Barang nonaktif masih terlihat di panel. Saldo kita ambil dari catatan stok terakhir.
         $products = DB::select(
-            'SELECT b.*, t.nama AS nama_toko, s.nama_satuan, COALESCE((SELECT k.stock FROM kartu_stok k
+            'SELECT b.*, s.nama_satuan, COALESCE((SELECT k.stock FROM kartu_stok k
              WHERE k.idbarang = b.idbarang ORDER BY k.idkartu_stok DESC LIMIT 1), 0) AS stok
-             FROM barang b JOIN toko t ON t.idtoko = b.idtoko JOIN satuan s ON s.idsatuan = b.idsatuan ORDER BY b.idbarang DESC',
+             FROM barang b JOIN satuan s ON s.idsatuan = b.idsatuan WHERE b.idtoko = 1 ORDER BY b.idbarang DESC',
         );
         $units = DB::select('SELECT idsatuan, nama_satuan FROM satuan WHERE status = 1 ORDER BY nama_satuan');
 
-        $shops = DB::select('SELECT idtoko, nama FROM toko ORDER BY nama');
-
         return view('staff.products', [
             'categories' => self::CATEGORIES, 'delivery' => self::DELIVERY,
-        ] + compact('products', 'units', 'shops'));
+        ] + compact('products', 'units'));
     }
 
     public function storeProduct(Request $request): RedirectResponse
@@ -56,7 +56,7 @@ class StaffController
         $data = $this->productData($request);
 
         return $this->write($request, function () use ($data) {
-            DB::insert('INSERT INTO barang (nama, jenis, idsatuan, harga, status, idtoko, pengiriman, deskripsi) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', $data);
+            DB::insert('INSERT INTO barang (nama, jenis, idsatuan, harga, status, idtoko, pengiriman, deskripsi) VALUES (?, ?, ?, ?, ?, 1, ?, ?)', $data);
 
             return redirect()->route('staff.products')->with('success', 'Barang baru sudah ditambahkan.');
         });
@@ -68,20 +68,20 @@ class StaffController
 
         return $this->write($request, function () use ($data, $id) {
             DB::transaction(function () use ($data, $id) {
-                $original = DB::selectOne('SELECT idtoko, pengiriman FROM barang WHERE idbarang = ? FOR UPDATE', [$id]);
+                $original = DB::selectOne('SELECT pengiriman FROM barang WHERE idbarang = ? AND idtoko = 1 FOR UPDATE', [$id]);
                 abort_if(! $original, 404);
 
-                // Akses digital dan pesanan harus tetap menjadi milik toko yang sama.
-                if ((int) $original->idtoko !== (int) $data[5] || $original->pengiriman !== $data[6]) {
+                // Akses lama tidak boleh dikirim dengan format baru.
+                if ($original->pengiriman !== $data[5]) {
                     if (DB::selectOne('SELECT 1 FROM stok_digital WHERE idbarang = ? LIMIT 1 FOR UPDATE', [$id])
                         || DB::selectOne('SELECT 1 FROM item_pesanan WHERE idbarang = ? LIMIT 1 FOR UPDATE', [$id])) {
                         throw ValidationException::withMessages([
-                            'idtoko' => 'Toko dan cara pengiriman terkunci karena produk sudah punya stok digital atau pesanan. Buat produk baru untuk mengubah keduanya.',
+                            'pengiriman' => 'Cara pengiriman terkunci karena produk sudah punya stok digital atau pesanan. Buat produk baru untuk mengubahnya.',
                         ]);
                     }
                 }
                 DB::update('UPDATE barang SET nama = ?, jenis = ?, idsatuan = ?, harga = ?, status = ?,
-                            idtoko = ?, pengiriman = ?, deskripsi = ? WHERE idbarang = ?', [...$data, $id]);
+                            pengiriman = ?, deskripsi = ? WHERE idbarang = ? AND idtoko = 1', [...$data, $id]);
             });
 
             return redirect()->route('staff.products')->with('success', 'Perubahan barang sudah disimpan.');
@@ -92,7 +92,7 @@ class StaffController
     {
         return $this->write($request, function () use ($id) {
             // Pas barang sudah dipakai, foreign key menahan DELETE supaya catatan transaksinya tetap ada.
-            abort_if(DB::delete('DELETE FROM barang WHERE idbarang = ?', [$id]) === 0, 404);
+            abort_if(DB::delete('DELETE FROM barang WHERE idbarang = ? AND idtoko = 1', [$id]) === 0, 404);
 
             return redirect()->route('staff.products')->with('success', 'Barang sudah dihapus.');
         });
@@ -136,9 +136,9 @@ class StaffController
         );
         abort_if($order === null, 404);
         $items = DB::select(
-            'SELECT b.nama, toko.nama AS nama_toko, d.jumlah, d.harga_satuan, d.sub_total AS subtotal
+            'SELECT b.nama, d.jumlah, d.harga_satuan, d.sub_total AS subtotal
              FROM detail_pengadaan d JOIN barang b ON b.idbarang = d.idbarang
-             JOIN toko ON toko.idtoko = b.idtoko WHERE d.idpengadaan = ? ORDER BY d.iddetail_pengadaan',
+             WHERE b.idtoko = 1 AND d.idpengadaan = ? ORDER BY d.iddetail_pengadaan',
             [$id],
         );
 
@@ -191,9 +191,9 @@ class StaffController
         );
         abort_if($receipt === null, 404);
         $items = DB::select(
-            'SELECT d.iddetail_penerimaan, b.nama, toko.nama AS nama_toko, d.jumlah_terima AS jumlah, d.harga_satuan_terima AS harga_satuan,
+            'SELECT d.iddetail_penerimaan, b.nama, d.jumlah_terima AS jumlah, d.harga_satuan_terima AS harga_satuan,
              d.sub_total_terima AS subtotal FROM detail_penerimaan d JOIN barang b ON b.idbarang = d.barang_idbarang
-             JOIN toko ON toko.idtoko = b.idtoko WHERE d.idpenerimaan = ? ORDER BY d.iddetail_penerimaan',
+             WHERE b.idtoko = 1 AND d.idpenerimaan = ? ORDER BY d.iddetail_penerimaan',
             [$id],
         );
 
@@ -267,13 +267,13 @@ class StaffController
         );
         abort_if($sale === null, 404);
         $items = DB::select(
-            'SELECT d.idbarang, d.nama_produk AS nama, d.nama_toko, d.jumlah, d.harga_dasar, d.harga_satuan, d.subtotal
+            'SELECT d.idbarang, d.nama_produk AS nama, d.jumlah, d.harga_dasar, d.harga_satuan, d.subtotal
              FROM detail_penjualan d
              WHERE d.penjualan_idpenjualan = ? ORDER BY d.iddetail_penjualan',
             [$id],
         );
 
-        // Petugas hanya menyerahkan akses untuk nota manual. Pembeli web mengambilnya lewat struk privat.
+        // Pengelola hanya menyerahkan akses untuk nota manual. Pembeli web mengambilnya lewat struk privat.
         $web = DB::selectOne('SELECT 1 FROM pesanan WHERE idpenjualan = ? LIMIT 1', [$id]);
         $access = $web ? [] : app(DigitalStock::class)->forSale($id);
 
@@ -293,15 +293,15 @@ class StaffController
         // Sisa hak retur dihitung per baris penerimaan. Saldo stok bisa lebih kecil karena sudah dijual.
         $eligible = DB::select(
             "SELECT * FROM (
-                SELECT d.iddetail_penerimaan, d.idpenerimaan, b.nama, toko.nama AS nama_toko, v.nama_vendor,
+                SELECT d.iddetail_penerimaan, d.idpenerimaan, b.nama, v.nama_vendor,
                 d.jumlah_terima - COALESCE((SELECT SUM(dr.jumlah) FROM detail_retur dr
                  WHERE dr.iddetail_penerimaan = d.iddetail_penerimaan), 0) AS sisa,
                 COALESCE((SELECT k.stock FROM kartu_stok k WHERE k.idbarang = b.idbarang
                  ORDER BY k.idkartu_stok DESC LIMIT 1), 0) AS stok
                 FROM detail_penerimaan d JOIN barang b ON b.idbarang = d.barang_idbarang
-                JOIN toko ON toko.idtoko = b.idtoko JOIN penerimaan t ON t.idpenerimaan = d.idpenerimaan
+                JOIN penerimaan t ON t.idpenerimaan = d.idpenerimaan
                 JOIN pengadaan p ON p.idpengadaan = t.idpengadaan JOIN vendor v ON v.idvendor = p.vendor_idvendor
-                WHERE t.status = 'S'
+                WHERE b.idtoko = 1 AND t.status = 'S'
              ) kandidat WHERE sisa > 0 AND stok > 0 ORDER BY idpenerimaan DESC, nama",
         );
 
@@ -331,11 +331,10 @@ class StaffController
     public function stock(Request $request): View
     {
         $productId = max(0, $request->integer('idbarang'));
-        $products = DB::select('SELECT b.idbarang, b.nama, t.nama AS nama_toko FROM barang b JOIN toko t ON t.idtoko = b.idtoko ORDER BY b.nama, t.nama');
+        $products = DB::select('SELECT idbarang, nama FROM barang WHERE idtoko = 1 ORDER BY nama');
         $movements = DB::select(
-            'SELECT k.*, b.nama, t.nama AS nama_toko FROM kartu_stok k JOIN barang b ON b.idbarang = k.idbarang
-             JOIN toko t ON t.idtoko = b.idtoko
-             WHERE (? = 0 OR k.idbarang = ?) ORDER BY k.idkartu_stok DESC LIMIT 200',
+            'SELECT k.*, b.nama FROM kartu_stok k JOIN barang b ON b.idbarang = k.idbarang
+             WHERE b.idtoko = 1 AND (? = 0 OR k.idbarang = ?) ORDER BY k.idkartu_stok DESC LIMIT 200',
             [$productId, $productId],
         );
 
@@ -347,7 +346,7 @@ class StaffController
         $data = $request->validate([
             'nama' => ['required', 'string', 'max:45'],
             'jenis' => ['required', Rule::in(array_keys(self::CATEGORIES))],
-            'idtoko' => ['required', 'integer', 'min:1', 'max:2147483647'],
+            'idtoko' => ['missing'],
             'deskripsi' => ['required', 'string', 'max:500'],
             'pengiriman' => ['required', Rule::in(array_keys(self::DELIVERY))],
             'idsatuan' => ['required', 'integer', 'min:1', 'max:2147483647'],
@@ -356,7 +355,7 @@ class StaffController
         ]);
 
         return [$data['nama'], $data['jenis'], $data['idsatuan'], $data['harga'], $data['status'],
-            $data['idtoko'], $data['pengiriman'], $data['deskripsi']];
+            $data['pengiriman'], $data['deskripsi']];
     }
 
     private function itemRules(bool $withPrice = false): array
@@ -398,7 +397,7 @@ class StaffController
 
     private function activeProducts(): array
     {
-        return DB::select("SELECT * FROM vw_etalase WHERE pengiriman <> 'konsultasi' ORDER BY nama, nama_toko");
+        return DB::select("SELECT * FROM vw_etalase WHERE idtoko = 1 AND pengiriman <> 'konsultasi' ORDER BY nama");
     }
 
     private function saleRows(): array
@@ -415,7 +414,7 @@ class StaffController
         try {
             return $operation();
         } catch (QueryException $error) {
-            // Pesan dari SIGNAL memang untuk petugas. Detail error internal cukup dicatat di log.
+            // Pesan dari SIGNAL memang untuk pengelola. Detail error internal cukup dicatat di log.
             if (($error->errorInfo[0] ?? '') === '45000') {
                 $message = $error->errorInfo[2] ?? 'Transaksi ditolak oleh database.';
             } elseif (($error->errorInfo[0] ?? '') === '23000') {

@@ -5,7 +5,6 @@
 <article class="detail">
     @include('shop.art')
     <div class="detail-copy">
-        <a class="seller link" href="{{ route('catalog', ['toko'=>$product->idtoko]) }}#katalog"><svg class="ico"><use href="#store"/></svg>{{ $product->nama_toko }}</a>
         <h1>{{ $product->nama }}</h1>
         <strong class="price">Rp{{ number_format($product->harga_jual, 0, ',', '.') }}</strong>
         <p class="description">{{ $product->deskripsi }}</p>

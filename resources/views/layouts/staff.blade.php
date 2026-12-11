@@ -1,6 +1,6 @@
 @extends('layouts.panel')
 @section('body')
-<nav class="staff-nav" aria-label="Menu petugas">
+<nav class="staff-nav" aria-label="Menu pengelola">
     <div class="wrap staff-links">
         @foreach([
             'staff.dashboard' => 'Ringkasan',

@@ -1,7 +1,7 @@
 @extends('layouts.store')
 @section('title', 'Produk & layanan digital')
 @section('content')
-@if($q === '' && !$kind && !$shopId)
+@if($q === '' && !$kind)
     <section class="hero">
         <div class="hero-copy">
             <h1>Langganan digital,<br><span>tanpa ribet.</span></h1>
@@ -14,23 +14,13 @@
 <section id="katalog" class="catalog">
     <div class="row catalog-title">
         <h2>{{ $q !== '' ? 'Hasil untuk “'.$q.'”' : 'Katalog produk' }}</h2>
-        <form class="shop-filter" action="{{ route('catalog') }}#katalog" method="get">
-            @if($q !== '')<input type="hidden" name="q" value="{{ $q }}">@endif
-            @if($kind)<input type="hidden" name="jenis" value="{{ $kind }}">@endif
-            <svg class="ico"><use href="#store"/></svg>
-            <select aria-label="Filter toko" name="toko" onchange="this.form.requestSubmit()">
-                <option value="">Semua toko</option>
-                @foreach($shops as $shop)
-                    <option value="{{ $shop->idtoko }}" @selected($shopId == $shop->idtoko)>{{ $shop->nama }}</option>
-                @endforeach
-            </select>
-            <svg class="ico"><use href="#down"/></svg>
-            <noscript><button>Terapkan</button></noscript>
-        </form>
+        @if($q !== '')
+            <a class="link" href="{{ route('catalog', $kind ? ['jenis'=>$kind] : []) }}#katalog">Hapus pencarian</a>
+        @endif
     </div>
     <nav class="filters" aria-label="Kategori">
         @foreach(['' => 'Semua'] + $categories as $code => $label)
-            <a href="{{ route('catalog', array_filter(['jenis'=>$code, 'q'=>$q, 'toko'=>$shopId], fn($v) => $v !== '' && $v !== 0 && $v !== null)) }}#katalog" @if($kind === (string)$code) aria-current="true" @endif>{{ $label }}</a>
+            <a href="{{ route('catalog', array_filter(['jenis'=>$code, 'q'=>$q], fn($v) => $v !== '')) }}#katalog" @if($kind === (string)$code) aria-current="true" @endif>{{ $label }}</a>
         @endforeach
     </nav>
     @if(count($products))

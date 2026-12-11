@@ -17,7 +17,6 @@
             @foreach($items as $item)
                 <div class="row">
                     <div>
-                        <div class="seller">{{ $item->nama_toko }}</div>
                         <h3>{{ $item->nama_produk }}</h3>
                         <span class="muted">{{ $item->jumlah }} × Rp{{ number_format($item->harga_satuan, 0, ',', '.') }}</span>
                     </div>
@@ -26,7 +25,7 @@
             @endforeach
         </div>
         <div class="row total"><b>{{ $paid ? 'Total dibayar' : 'Total bayar' }}</b><strong>Rp{{ number_format($order->total, 0, ',', '.') }}</strong></div>
-        @if(!$paid && app()->environment('local', 'testing') && config('marketplace.demo_payment'))
+        @if(!$paid && app()->environment('local', 'testing') && config('store.demo_payment'))
             <form class="no-print" method="post" action="{{ route('order.pay', $order->token) }}">
                 @csrf
                 <input type="hidden" name="versi" value="{{ $order->versi }}">

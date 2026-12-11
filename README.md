@@ -1,14 +1,14 @@
 # Rasentra
 
-**Marketplace Produk dan Layanan Digital** · Proyek UAS Pemrograman Basis Data (Praktikum)
+**Toko Produk dan Layanan Digital Berbasis Web** · Proyek UAS Pemrograman Basis Data (Praktikum)
 
 Shafrie Alvito Wimala Rasendrya · 434251142 · D4 Teknik Informatika, Universitas Airlangga
 
-Rasentra mempertemukan beberapa toko digital dalam satu katalog. Pembeli bisa membandingkan harga, memilih langganan, membayar, lalu mengambil akses di halaman struk tanpa menunggu balasan admin. Untuk layanan yang perlu penjadwalan seperti Room Zoom, tombol **Tanya jadwal** membuka draf percakapan WhatsApp dengan nama toko dan layanan.
+Rasentra adalah satu toko digital yang dikelola pemiliknya. Katalog, pembayaran simulasi, struk, dan pengiriman akses tersedia di web. Pembeli bisa mengambil akses tanpa menunggu balasan chat. Untuk layanan yang memerlukan penjadwalan seperti Room Zoom, tombol **Tanya jadwal** membuka draf WhatsApp.
 
 ![Katalog Rasentra dengan pilihan toko, kategori, keranjang dan pembelian langsung](docs/images/home.png)
 
-[Instalasi lokal](#instalasi-lokal) · [Akun demo](#akun-demo) · [Margin per transaksi](#margin-per-transaksi) · [Skema dan pengujian SQL](docs/DATABASE.md) · [Panduan demo](docs/DEMO.md)
+[Instalasi lokal](#instalasi-lokal) · [Akun demo](#akun-demo) · [Margin per transaksi](#margin-per-transaksi) · [Skema dan pengujian SQL](docs/DATABASE.md) · [Panduan demo](docs/DEMO.md) · [Persiapan presentasi PBD](docs/PRESENTASI.md)
 
 ## Cara kerja
 
@@ -16,24 +16,23 @@ Rasentra mempertemukan beberapa toko digital dalam satu katalog. Pembeli bisa me
 |---|---|
 | Tamu | Menelusuri katalog, memfilter toko dan kategori, membeli langsung, memakai keranjang, serta membuka struk privat dan akses digital. |
 | Pembeli | Semua fitur tamu, ditambah riwayat pesanan milik sendiri. Struk tamu bisa disimpan dari tautan pesanan setelah masuk memakai email yang sesuai. |
-| Penjual | Mengelola produk dan harga dasar toko sendiri, memasukkan akses digital, mengatur nomor WhatsApp dan melihat penjualan tokonya. |
-| Petugas marketplace | Mengelola produk lintas toko, pengadaan, penerimaan, retur, kartu stok, penjualan manual, pesanan web, dan margin. |
+| Pengelola | Satu pemilik mengatur produk, harga, nomor WhatsApp, akses digital, pengadaan, penerimaan, retur, persediaan, penjualan manual, pesanan web, dan margin. |
 
-**Beli sekarang** membawa satu paket langsung ke checkout tanpa menghapus isi keranjang. **Tambah ke keranjang** memungkinkan beberapa produk dari toko berbeda dibayar dalam satu nota. Saat pembayaran berhasil, setiap unit mendapat satu akses berupa data akun paket, kode lisensi, atau tautan aktivasi. Data akses dienkripsi di database dan disembunyikan saat struk dicetak.
+**Beli sekarang** membawa satu paket langsung ke checkout tanpa menghapus isi keranjang. **Tambah ke keranjang** memungkinkan beberapa produk dibayar dalam satu nota. Saat pembayaran berhasil, setiap unit mendapat satu akses berupa data akun paket, kode lisensi, atau tautan aktivasi. Data akses dienkripsi di database dan disembunyikan saat struk dicetak.
 
 <details>
-<summary>Lihat tampilan ponsel dan panel penjual</summary>
+<summary>Lihat tampilan ponsel dan panel pengelola</summary>
 
 <img src="docs/images/mobile.png" alt="Katalog ponsel" width="300"> <img src="docs/images/detail.png" alt="Detail paket dan dua cara membeli" width="300">
 
-![Panel Studio Digital](docs/images/seller.png)
+![Ringkasan penjualan dan kontak WhatsApp toko](docs/images/owner.png)
 </details>
 
 ## Margin per transaksi
 
 [Diagram phpMyAdmin](docs/DATABASE.md#diagram-phpmyadmin) · [Alur margin dari Blade ke MySQL](docs/DATABASE.md#cara-kerja-margin)
 
-Petugas menentukan tambahan harga dari **harga dasar yang ditetapkan penjual**. Perhitungan ini memakai persentase atas harga dasar (markup). Nilai margin menunjukkan selisih kotor sebelum biaya operasional.
+Pengelola menentukan tambahan harga dari **harga dasar tiap produk**. Perhitungan ini memakai persentase atas harga dasar (markup). Nilai margin menunjukkan selisih kotor sebelum biaya operasional.
 
 | Harga dasar | Pengaturan | Tambahan | Dibayar pembeli |
 |---:|---|---:|---:|
@@ -49,6 +48,10 @@ Petugas menentukan tambahan harga dari **harga dasar yang ditetapkan penjual**. 
 ![Sakelar per nota dan pengaturan bawaan, dengan contoh tambahan Rp9.000](docs/images/sales.png)
 
 MySQL membulatkan harga jual satuan ke rupiah terdekat, lalu mengalikannya dengan jumlah. Untuk harga dasar Rp44.545 dan tarif 10%, satu paket menjadi Rp49.000. Dua paket menjadi Rp98.000. Fungsi [`fn_harga_jual`](database/sql/03_objek_sql.sql) dipakai pada katalog, perubahan tagihan, dan penjualan.
+
+## Pembaruan dari versi dua toko
+
+Untuk instalasi lama dengan dua toko demo, cadangkan database beserta routine, trigger, dan kunci aplikasi. Hentikan transaksi, lalu jalankan `source database/upgrades/01_toko_tunggal.sql` di klien MySQL. Skrip ini menyatukan produk ke Rasentra, mempertahankan struk dan stok, serta menghapus dua akun penjual demo. Skrip berhenti jika identitas toko berbeda, terdapat nama produk kembar, atau nomor kontak saling bertentangan. Setelah memperbarui kode, jalankan `php artisan optimize:clear` dan buka kembali web. Panduan instalasi berikut khusus untuk database kosong.
 
 ## Instalasi lokal
 
@@ -83,7 +86,7 @@ source database/sql/01_schema.sql
 source database/sql/02_master_data.sql
 source database/sql/03_objek_sql.sql
 source database/sql/04_demo_stok.sql
-source database/sql/05_marketplace.sql
+source database/sql/05_toko_web.sql
 exit
 ```
 
@@ -94,17 +97,15 @@ php artisan rasentra:demo
 php artisan serve --host=127.0.0.1 --port=8020
 ```
 
-Buka [katalog lokal](http://127.0.0.1:8020/) atau [panel penjual dan petugas](http://127.0.0.1:8020/login). Data awal berisi **2 toko, 9 produk, dan 40 akses latihan**. Satu layanan memakai konsultasi. Perintah pengisian akses menolak dijalankan ulang jika stok digital atau nota sudah ada. Untuk mulai tanpa stok contoh, lewati skrip 04 dan perintah `rasentra:demo`.
+Buka [katalog lokal](http://127.0.0.1:8020/) atau [panel pengelola](http://127.0.0.1:8020/login). Data awal berisi **1 toko, 9 produk, dan 40 akses latihan**. Satu layanan memakai konsultasi. Perintah pengisian akses menolak dijalankan ulang jika stok digital atau nota sudah ada. Untuk mulai tanpa stok contoh, lewati skrip 04 dan perintah `rasentra:demo`.
 
 ## Akun demo
 
 | Peran | Nama pengguna | Kata sandi lokal |
 |---|---|---|
-| Petugas | `petugas` | `RasentraDemo2026!` |
-| Penjual Studio Digital | `studio` | `RasentraDemo2026!` |
-| Penjual Ruang Kreatif | `ruang` | `RasentraDemo2026!` |
+| Pengelola | `petugas` | `RasentraDemo2026!` |
 
-Pembeli bisa [mendaftar](http://127.0.0.1:8020/masuk?daftar=1) atau checkout sebagai tamu. Saat demo, gunakan email fiktif. Untuk menguji perubahan harga dari dua sisi, buka katalog dan panel petugas di dua profil browser yang berbeda.
+Pembeli bisa [mendaftar](http://127.0.0.1:8020/masuk?daftar=1) atau checkout sebagai tamu. Saat demo, gunakan email fiktif. Untuk menguji perubahan harga dari dua sisi, buka katalog dan panel pengelola di dua profil browser yang berbeda.
 
 ## Ketentuan praktikum
 
@@ -112,13 +113,13 @@ Pembeli bisa [mendaftar](http://127.0.0.1:8020/masuk?daftar=1) atau checkout seb
 |---|---|
 | Form input, edit, delete | [Master produk](resources/views/staff/products.blade.php) dengan perlindungan foreign key untuk produk yang sudah punya riwayat. |
 | SQL View | `vw_katalog_barang` membaca harga serta saldo, kemudian `vw_etalase` membatasi stok jual sesuai ketersediaan akses. |
-| Trigger | `trg_penerimaan_disahkan` mencatat stok masuk ketika petugas mengesahkan penerimaan. |
+| Trigger | `trg_penerimaan_disahkan` mencatat stok masuk ketika pengelola mengesahkan penerimaan. |
 | Stored Procedure | `sp_catat_penjualan` mengunci barang, menghitung nota, memeriksa saldo dan menyimpan stok keluar. [TradeService](app/Services/TradeService.php) menyatukannya dengan alokasi akses dalam transaksi InnoDB. |
 | Function | `fn_harga_jual` menghitung harga satuan dan `fn_subtotal_barang` menghitung subtotal. |
 | SQL langsung | Akses data bisnis menggunakan SQL berparameter melalui `DB::select`, `DB::statement`, `DB::insert`, `DB::update` dan `DB::delete`. Tidak ada Eloquent atau Query Builder dalam alur data aplikasi. |
 | Logbook | Catat pekerjaan dan bukti uji tiap minggu di logbook HEBAT. [Panduan demo](docs/DEMO.md) memuat langkah pemeriksaan yang bisa diulang. |
 
-Struktur menggunakan 15 tabel inti dari ERD praktikum dan 4 tabel untuk marketplace. Lihat [diagram relasi, daftar objek SQL, dan kueri DBeaver](docs/DATABASE.md).
+Struktur menggunakan 15 tabel inti dari ERD praktikum dan 4 tabel untuk profil toko, pesanan web, serta akses digital. Lihat [diagram relasi, daftar objek SQL, dan kueri DBeaver](docs/DATABASE.md).
 
 ## Pengujian
 
@@ -128,10 +129,10 @@ Jalankan dari direktori proyek setelah instalasi MySQL lokal. Setiap tes menggun
 php vendor/bin/phpunit
 ```
 
-[Pengujian transaksi](tests/Feature/TradeServiceTest.php) mencakup pembulatan per unit, pesanan lintas toko, perlindungan harga lama, pembayaran berulang, dan pembatalan seluruh transaksi saat akses tidak cukup. [Pengujian HTTP](tests/Feature/MarketplaceHttpTest.php) mencakup pembatasan akses penjual, CRUD produk, konsultasi, dan penolakan manipulasi harga oleh pembeli.
+[Pengujian transaksi](tests/Feature/TradeServiceTest.php) mencakup pembulatan per unit, keranjang berisi beberapa produk, perlindungan harga lama, pembayaran berulang, dan pembatalan seluruh transaksi saat akses tidak cukup. [Pengujian HTTP](tests/Feature/StorefrontHttpTest.php) mencakup batas satu pengelola, penolakan rute penjual lama, CRUD produk, konsultasi, dan penolakan manipulasi harga oleh pembeli.
 
 ## Batas demo
 
-Pembayaran berjalan sebagai simulasi lokal saat `DEMO_PAYMENT=true` dan `APP_ENV=local` atau `testing`. Tidak ada dana yang dipindahkan, integrasi QRIS, pencairan ke penjual, atau pengiriman email sungguhan. WhatsApp membuka draf. Penjual perlu mengisi nomor toko untuk mengarahkannya ke penerima tertentu. Tautan dan kredensial awal menggunakan data fiktif.
+Pembayaran berjalan sebagai simulasi lokal saat `DEMO_PAYMENT=true` dan `APP_ENV=local` atau `testing`. Tidak ada dana yang dipindahkan, integrasi QRIS, atau pengiriman email sungguhan. WhatsApp membuka draf. Pengelola dapat mengisi nomor tujuan di **Ringkasan → Kontak WhatsApp**. Tautan dan kredensial awal menggunakan data fiktif.
 
 Jangan memakai akun demo, database latihan, atau akses contoh untuk transaksi nyata. Sebelum penggunaan publik, siapkan verifikasi email, pengelolaan kredensial produksi, verifikasi pembayaran dari penyedia, dan pembatasan akses server.

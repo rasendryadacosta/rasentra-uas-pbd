@@ -19,6 +19,9 @@ CREATE TABLE user (
     UNIQUE KEY uk_user_email (email),
     idrole INT NOT NULL,
     UNIQUE KEY uk_user_username (username),
+    -- Indeks unik mengizinkan banyak NULL (pembeli), tetapi hanya satu pengelola.
+    UNIQUE KEY uk_satu_pengelola ((IF(idrole=1, 1, NULL))),
+    CONSTRAINT ck_peran_rasentra CHECK (idrole IN (1,3)),
     CONSTRAINT fk_user_role FOREIGN KEY (idrole) REFERENCES role (idrole)
 ) ENGINE=InnoDB;
 
@@ -31,9 +34,10 @@ CREATE TABLE satuan (
     CONSTRAINT ck_satuan_status CHECK (status IN (0, 1))
 ) ENGINE=InnoDB;
 
--- Toko milik penjual dibedakan dari vendor tempat pengadaan.
+-- Satu profil Rasentra. Vendor tetap dipakai sebagai pemasok saat pengadaan.
 CREATE TABLE toko (
-    idtoko INT AUTO_INCREMENT PRIMARY KEY,
+    idtoko INT NOT NULL DEFAULT 1 PRIMARY KEY,
+    CONSTRAINT ck_toko_tunggal CHECK (idtoko=1),
     nama VARCHAR(100) NOT NULL,
     iduser INT NOT NULL,
     whatsapp VARCHAR(20) NULL,
@@ -42,7 +46,7 @@ CREATE TABLE toko (
     CONSTRAINT fk_toko_user FOREIGN KEY (iduser) REFERENCES user (iduser)
 ) ENGINE=InnoDB;
 
--- Penjual lain boleh menawarkan produk dengan nama yang sama.
+-- Nama produk unik di katalog Rasentra.
 CREATE TABLE barang (
     idbarang INT AUTO_INCREMENT PRIMARY KEY,
     jenis CHAR(1) NOT NULL,

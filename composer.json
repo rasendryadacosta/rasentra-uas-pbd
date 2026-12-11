@@ -2,7 +2,7 @@
   "$schema": "https://getcomposer.org/schema.json",
   "name": "rasendryadacosta/rasentra",
   "type": "project",
-  "description": "Rasentra, marketplace produk dan layanan digital untuk praktikum basis data.",
+  "description": "Rasentra, toko produk dan layanan digital berbasis web untuk praktikum basis data.",
   "keywords": [
     "laravel",
     "framework"

@@ -2,7 +2,6 @@
     <article class="item">
         <a class="thumb" href="{{ route('product', $product->idbarang) }}" aria-label="{{ $product->nama }}">@include('shop.art')</a>
         <div>
-            <span class="seller">{{ $product->nama_toko }}</span>
             <h3><a href="{{ route('product', $product->idbarang) }}">{{ $product->nama }}</a></h3>
             <span class="muted">{{ $product->jumlah }} × Rp{{ number_format($product->harga_jual, 0, ',', '.') }}</span>
         </div>

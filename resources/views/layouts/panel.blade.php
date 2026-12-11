@@ -17,8 +17,8 @@
         </a>
         <nav class="nav-links" aria-label="Navigasi utama">
             <a href="{{ route('catalog') }}">Katalog</a>
-            @if(session('staff.iduser') || session('seller.idtoko'))
-                <a href="{{ session('staff.iduser') ? route('staff.dashboard') : route('seller.dashboard') }}">{{ session('staff.iduser') ? 'Petugas' : 'Toko saya' }}</a>
+            @if(session('staff.iduser'))
+                <a href="{{ route('staff.dashboard') }}">Pengelola</a>
                 <form action="{{ route('logout') }}" method="post">
                     @csrf
                     <button class="nav-outline" type="submit">Keluar</button>

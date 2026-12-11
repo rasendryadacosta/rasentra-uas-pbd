@@ -20,8 +20,8 @@ abstract class TestCase extends BaseTestCase
         if (! app()->environment('testing')
             || $connection->getDriverName() !== 'mysql'
             || ! in_array($connection->getConfig('host'), ['127.0.0.1', 'localhost', '::1'], true)
-            || DB::selectOne('SELECT DATABASE() AS db')->db !== 'rasentra-uas-pbd') {
-            throw new \RuntimeException('Gunakan skema MySQL lokal rasentra-uas-pbd untuk uji integrasi.');
+            || ! in_array(DB::selectOne('SELECT DATABASE() AS db')->db, ['rasentra-uas-pbd', 'rasentra-uas-pbd-test'], true)) {
+            throw new \RuntimeException('Gunakan MySQL lokal dengan skema rasentra-uas-pbd-test atau rasentra-uas-pbd.');
         }
     }
 }

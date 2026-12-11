@@ -4,7 +4,7 @@
         <tbody>
         @foreach($items as $item)
             <tr>
-                <td class="wrap-cell">{{ $item->nama }}@isset($item->nama_toko)<br><small class="muted">{{ $item->nama_toko }}</small>@endisset</td><td class="num">{{ $item->jumlah }}</td>
+                <td class="wrap-cell">{{ $item->nama }}</td><td class="num">{{ $item->jumlah }}</td>
                 <td class="num">Rp{{ number_format($item->harga_satuan, 0, ',', '.') }}</td>
                 <td class="num">Rp{{ number_format($item->subtotal, 0, ',', '.') }}</td>
             </tr>
