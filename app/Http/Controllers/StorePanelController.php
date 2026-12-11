@@ -12,9 +12,7 @@ class StorePanelController
 {
     public function orders()
     {
-        $orders = DB::select("SELECT p.*, (SELECT GROUP_CONCAT(CONCAT(i.nama_produk, ' × ', i.jumlah)
-            ORDER BY i.idbarang SEPARATOR ', ') FROM item_pesanan i WHERE i.idpesanan=p.idpesanan) AS produk
-            FROM pesanan p ORDER BY p.idpesanan DESC LIMIT 100");
+        $orders = DB::select('SELECT * FROM vw_pesanan_panel ORDER BY idpesanan DESC LIMIT 100');
 
         return view('staff.orders', compact('orders'));
     }
@@ -33,10 +31,7 @@ class StorePanelController
 
     private function inventory(): array
     {
-        return DB::select('SELECT b.*, COALESCE((SELECT stock FROM kartu_stok k
-            WHERE k.idbarang=b.idbarang ORDER BY idkartu_stok DESC LIMIT 1),0) AS stok,
-            (SELECT COUNT(*) FROM stok_digital d WHERE d.idbarang=b.idbarang AND d.iddetail_penjualan IS NULL) AS siap
-            FROM barang b WHERE b.idtoko = 1 ORDER BY b.nama');
+        return DB::select('SELECT * FROM vw_master_barang ORDER BY nama');
     }
 
     public function access()
@@ -54,7 +49,7 @@ class StorePanelController
         }
         try {
             $failure = DB::transaction(function () use ($id, $stock, $value) {
-                $product = DB::selectOne('SELECT * FROM barang WHERE idbarang=? AND idtoko=1 FOR UPDATE', [$id]);
+                $product = DB::selectOne('SELECT * FROM vw_data_barang WHERE idbarang=? AND idtoko=1 FOR UPDATE', [$id]);
                 abort_unless($product, 404);
                 if ($product->pengiriman === 'konsultasi') {
                     return 'Produk konsultasi tidak memerlukan kode akses.';
@@ -84,7 +79,7 @@ class StorePanelController
         ], [
             'whatsapp.regex' => 'Gunakan 8–15 angka dengan kode negara, tanpa tanda + atau spasi.',
         ]);
-        DB::update('UPDATE toko SET whatsapp=? WHERE idtoko=1 AND iduser=?',
+        DB::update('UPDATE vw_data_toko SET whatsapp=? WHERE idtoko=1 AND iduser=?',
             [$data['whatsapp'], $request->session()->get('staff.iduser')]);
 
         return to_route('staff.dashboard')->with('success', 'Nomor WhatsApp toko diperbarui.');

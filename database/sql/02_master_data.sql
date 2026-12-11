@@ -2,13 +2,15 @@
 USE `rasentra-uas-pbd`;
 START TRANSACTION;
 
-INSERT INTO role (idrole, nama_role) VALUES (1, 'Pengelola'), (3, 'Pembeli');
+INSERT INTO role (idrole, nama_role) VALUES (1, 'Pengelola'), (3, 'Pembeli'), (4, 'Kasir');
 
 -- Akun demo lokal memakai hash BCrypt. Ganti kredensial sebelum dipakai di luar latihan.
 SET @demo_hash = '$2y$12$3WZbZv9y01KjsrSvPn1sGO2sU2zq6Bo5Fbm8pjgnxi4u01OTV/srG';
 INSERT INTO user (iduser, username, password, idrole, email) VALUES
     (1, 'petugas', @demo_hash, 1, 'petugas@rasentra.example');
 SET @demo_hash = NULL;
+INSERT INTO user (username, password, idrole, email) VALUES
+    ('kasir', '$2y$12$x.nT5DVxhxZH6Nz0do9RDeCtw.Ts9NKaFqGxEFELNVQSLX.ayMz4W', 4, 'kasir@rasentra.example');
 
 -- Isi nomor WhatsApp toko yang benar sebelum menggunakan tautan konsultasi langsung.
 INSERT INTO toko (idtoko, nama, iduser, whatsapp) VALUES

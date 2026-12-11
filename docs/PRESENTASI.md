@@ -1,69 +1,118 @@
-# Demo PBD Rasentra
+# Presentasi praktikum PBD · Rasentra
 
 **Shafrie Alvito Wimala Rasendrya · 434251142**
 
+Toko Produk dan Layanan Digital Berbasis Web
+
 ## Pembuka
 
-> Saya melihat banyak penjualan langganan digital masih dilayani lewat chat. Pembeli harus menanyakan stok, menunggu konfirmasi, lalu menunggu akses dikirim. Di Rasentra, satu pengelola menyiapkan produk dan akses. Setelah simulasi pembayaran berhasil, pembeli dapat membuka akses dan mencetak struk di web. Untuk layanan seperti Room Zoom yang perlu kesepakatan jadwal, web menyiapkan pesan WhatsApp.
+> Banyak penjual langganan digital masih mengecek stok, menghitung harga, dan mengirim akses satu per satu lewat WhatsApp. Di Rasentra, pembeli bisa memesan dan menerima akses di web setelah simulasi pembayaran. WhatsApp tetap dipakai untuk layanan yang perlu kesepakatan jadwal. Saya akan menunjukkan perjalanan satu produk dari pengadaan sampai terjual, lalu membuktikan perubahan saldonya di MySQL.
 
-## Urutan demo yang disarankan
+## Urutan presentasi sekitar tujuh menit
 
-Siapkan dua jendela terpisah untuk [pembeli](http://127.0.0.1:8020/) dan [pengelola](http://127.0.0.1:8020/login). Buka [diagram margin](images/erd-margin.png) dan [tujuh kueri demonstrasi](demo/demonstrasi.sql) di phpMyAdmin atau DBeaver. Kueri hanya membaca data. Transaksi di web menggunakan stok, jadi gunakan data latihan. Jangan tampilkan isi akses asli, token struk, atau file `.env` saat berbagi layar.
+Siapkan [langkah demo](DEMO.md), [kueri pemeriksaan](demo/demonstrasi.sql), dan [diagram stok](images/erd-stok.png). Gunakan data latihan. Pertahankan satu nama produk selama demo supaya mutasinya mudah dilacak.
 
-| Waktu | Tindakan | Bukti yang dijelaskan |
+| Waktu | Tunjukkan | Poin yang disampaikan |
 |---|---|---|
-| 0–1 menit | Buka katalog, lalu jalankan kueri 1 dan 2. | Satu pengelola, dua jenis pengguna terdaftar, dan perbedaan stok administrasi dengan akses yang siap dikirim. |
-| 1–2 menit | Di **Produk**, buat satu produk uji, ubah harganya, lalu hapus sebelum dipakai transaksi. | CRUD. Untuk produk yang sudah dirujuk transaksi, foreign key melindungi riwayat dan tersedia status nonaktif. |
-| 2–3 menit | Beli satu **Langganan AI 30 Hari** sebagai tamu. Berhenti di halaman pembayaran. Jalankan kueri 3 dan 4. | Pada harga dasar Rp90.000 dan tarif 10%, total Rp99.000. Pesanan masih menunggu, belum ada nomor nota. |
-| 3–4 menit | Buka **Pesanan web**, cocokkan kode, matikan **Margin pesanan ini**, lalu pilih **Perbarui tagihan**. Coba bayar dari halaman pembeli yang lama. | Versi tagihan bertambah. Sistem meminta pembeli memeriksa total baru Rp90.000. Katalog tetap memakai margin bawaan. |
-| 4–5 menit | Konfirmasi total baru, lakukan simulasi pembayaran, lalu jalankan kueri 4–6. | Pesanan lunas terhubung ke satu nota. Stok keluar satu unit dan satu akses teralokasi. Tamu dapat mencetak struk dan memilih masuk untuk menyimpan riwayat. |
-| 5–6 menit | Tunjukkan kueri 7 dan buka kode SQL yang relevan. Jika diminta, demonstrasikan pengesahan penerimaan. | Jelaskan kapan view dibaca, function dipanggil, procedure dijalankan, dan trigger terpicu. |
+| 0–1 menit | **Produk → Ubah harga** | Harga dasar produk uji berubah dari Rp9.000 menjadi Rp10.000. ID dan kolom lain tetap. Tunjukkan perintah `UPDATE` di `updateProduct()`. |
+| 1–2 menit | **Pengadaan → Simpan pengadaan** | Satu pemanggilan prosedur menyimpan dokumen dan rinciannya. Dua unit yang dipesan belum menambah saldo. |
+| 2–3 menit | **Penerimaan → Buat draft → Sahkan penerimaan** | Bandingkan kartu stok sebelum dan sesudah pengesahan. Perubahan status dari `D` ke `S` memicu mutasi masuk dua unit. |
+| 3–4 menit | **Stok digital** | Masukkan satu kode latihan. Saldo dua unit, akses siap satu, sehingga etalase menawarkan satu unit. |
+| 4–5 menit | Masuk sebagai `kasir` dan jual satu unit | Kasir memilih barang dan jumlah. Nota langsung tersimpan di `penjualan` beserta rinciannya. Coba buka `/petugas/barang` untuk menunjukkan pembatasan akses. |
+| 5–6 menit | Kembali sebagai `petugas`, buka **Retur** lalu **Kartu Stok** | Retur satu unit ke pemasok. Telusuri saldo produk dari 0 ke 2, lalu 1, lalu 0. Cocokkan setiap mutasi dengan nomor dokumennya. |
+| 6–7 menit | Tunjukkan kode trigger dan prosedur | Jelaskan siapa yang menghitung stok, kapan function dipanggil, dan apa yang dibatalkan jika satu detail gagal. |
 
-## Bukti untuk syarat modul
+Jika waktu terbatas, siapkan draf penerimaan dan satu kode latihan lebih dahulu. Saat presentasi, ubah harga, sahkan draf, jual satu unit sebagai kasir, lalu tunjukkan perubahan saldo beserta prosedur yang menyimpan dokumen dan detailnya.
 
-Slide 2–3 *Project Pemrograman Basis Data (praktikum)* memuat larangan Query Builder, kewajiban form input, edit dan hapus, penggunaan view, minimal satu trigger, satu stored procedure, satu function, serta logbook mingguan di HEBAT.
+## Empat arahan Pak Nasrul dan letak kodenya
 
-| Yang dapat ditanyakan | Bukti di proyek |
-|---|---|
-| Bagaimana aplikasi mengakses database? | [StaffController](../app/Http/Controllers/StaffController.php#L36-L100) memakai SQL berparameter dengan `DB::select`, `DB::insert`, `DB::update` dan `DB::delete`. Nilai pengguna dikirim sebagai parameter. Tunjukkan perintah SQL di kode. |
-| Apa perbedaan view MySQL dan Blade? | [vw_etalase](../database/sql/05_toko_web.sql#L62-L69) menggabungkan data katalog dan stok. [ShopController](../app/Http/Controllers/ShopController.php#L13-L26) membacanya. [Blade](../resources/views/catalog.blade.php) menyusun HTML. |
-| Kapan trigger bekerja? | [trg_penerimaan_disahkan](../database/sql/03_objek_sql.sql#L134-L198) berjalan setelah perubahan pada penerimaan. Perubahan status dari D ke S memvalidasi detail dan mencatat stok masuk. Menyimpan draf belum menambah stok. |
-| Apa tugas procedure? | [sp_catat_penjualan](../database/sql/03_objek_sql.sql#L366-L487) memeriksa data, mengunci barang, menghitung nota, dan mencatat mutasi keluar. [TradeService](../app/Services/TradeService.php#L18-L31) memasukkan alokasi akses ke transaksi yang sama. |
-| Apa tugas function? | [fn_harga_jual](../database/sql/03_objek_sql.sql#L32-L42) menghasilkan satu nilai harga. [fn_subtotal_barang](../database/sql/03_objek_sql.sql#L25-L29) mengalikan harga satuan dengan jumlah. |
-| Apa bukti progresnya? | Tunjukkan logbook HEBAT yang benar-benar sudah diisi tiap minggu. Gunakan riwayat commit dan hasil uji sebagai bukti pendukung. |
+### 1. Trigger menghitung stok
 
-## Pertanyaan lanjutan
+| Kejadian | Trigger | Perubahan pada `kartu_stok` |
+|---|---|---|
+| Penerimaan disahkan | `trg_penerimaan_disahkan` | `M` menambah saldo sebesar jumlah yang diterima. |
+| Detail penjualan masuk | `trg_stok_penjualan` | `J` mengurangi saldo sebesar jumlah terjual. |
+| Detail retur pemasok masuk | `trg_stok_retur` | `R` mengurangi saldo sebesar jumlah yang dikembalikan. |
 
-**Kenapa masih ada tabel toko dan vendor kalau dikelola satu orang?**
+Ketiga trigger di [03_objek_sql.sql](../database/sql/03_objek_sql.sql) mengunci barang dan membaca saldo terakhir dengan `SELECT ... FOR UPDATE`. Trigger melakukan penjumlahan atau pengurangan dan menulis mutasi baru. Saldo awal barang tanpa mutasi adalah nol. Penjualan dan retur yang melampaui saldo ditolak.
 
-`toko` menyimpan profil Rasentra, pemilik dan nomor konsultasi. `vendor` menyimpan pemasok untuk pengadaan. Pemasok tidak punya login. [Batasan tabel dan indeks unik](../database/sql/01_schema.sql#L15-L51) membatasi satu toko dan maksimal satu pengelola. Pembeli dapat memiliki akun masing-masing. [Middleware](../app/Http/Middleware/EnsureStaff.php) memeriksa peran dan kepemilikan pada setiap permintaan panel.
+Function buatan sendiri dipanggil di dalam trigger untuk perhitungan nilai uang. Contohnya, sebelum detail penjualan disimpan, `trg_hitung_detail_penjualan` memanggil `fn_harga_jual` dan `fn_subtotal_barang`. Laravel membaca hasil dari view atau memanggil prosedur. Tidak ada function penghitung stok yang harus dipanggil dari Laravel.
 
-**Mengapa pesanan dan penjualan terpisah?**
+### 2. CUD master barang dipisah
 
-`pesanan` adalah tagihan web yang bisa menunggu pembayaran. `penjualan` adalah nota final. Satu pesanan web bisa belum punya nota atau terhubung ke satu nota. Penjualan manual langsung membuat nota. Detail disimpan terpisah agar satu transaksi dapat memuat beberapa produk. Nama dan harga disalin saat transaksi agar struk lama tidak ikut berubah.
+Di [StaffController](../app/Http/Controllers/StaffController.php), `storeProduct()` menambah barang, `updateProduct()` memperbarui kolom yang berubah, dan `destroyProduct()` menghapus barang. Ketiganya memakai `vw_data_barang`, view satu tabel yang dapat ditulis di [06_web.sql](../database/sql/06_web.sql). Daftar produk dibaca dari `vw_master_barang` di [07_panel.sql](../database/sql/07_panel.sql).
 
-**Apakah tambahan 10% berarti laba 10%?**
+[Form Ubah harga](../resources/views/staff/products.blade.php) mengirim `PATCH`. Hanya `harga` yang dapat diubah melalui form ini. Nilai dan ID diikat sebagai parameter pada perintah berikut.
 
-Persentase pada aplikasi merupakan *markup* atas harga dasar. Harga dasar Rp90.000 ditambah Rp9.000 menjadi Rp99.000. Selisih tersebut setara dengan 9,09% dari harga jual. Laba bersih memerlukan HPP aktual dan biaya lain. Harga dasar di master dapat berbeda dari biaya pengadaan. [Lihat alur margin](DATABASE.md#cara-kerja-margin).
+```sql
+UPDATE vw_data_barang SET harga = ? WHERE idbarang = ? AND idtoko = 1
+```
 
-**Apa yang mencegah stok ganda atau pembayaran dua kali?**
+Form **Edit** memakai `PUT` untuk perubahan lain. Server memeriksa revisi dari form agar perubahan pengguna lain tidak tertimpa. Harga yang sama tidak menghasilkan perintah pembaruan. Produk yang sudah dipakai transaksi dapat dinonaktifkan agar riwayatnya tetap utuh.
 
-Checkout tidak mencadangkan stok. Saat membayar, [TradeService::pay](../app/Services/TradeService.php#L121-L156) mengunci pesanan dengan `FOR UPDATE` dan memeriksa status serta versi. Pesanan lunas tidak diproses ulang. Procedure mengunci barang, lalu [DigitalStock](../app/Services/DigitalStock.php#L19-L37) memilih akses yang belum dialokasikan dan menguncinya. Bila akses kurang, transaksi InnoDB dibatalkan sehingga nota, mutasi dan alokasi tidak tersimpan sebagian.
+### 3. Stored procedure menyimpan dokumen dan rincian
 
-Dalam uji dua proses PHP dengan koneksi MySQL terpisah, dua pesanan menunggu satu unit terakhir. Satu pembayaran berhasil, satu ditolak. Jumlah nota, mutasi stok dan akses terpakai masing-masing bertambah satu. Saldo akhir nol.
+| Operasi | Prosedur yang dipanggil aplikasi | Data yang disimpan bersama |
+|---|---|---|
+| Pengadaan | `sp_simpan_pengadaan` | `pengadaan` dan `detail_pengadaan` |
+| Draf penerimaan | `sp_simpan_penerimaan` | `penerimaan` dan `detail_penerimaan` |
+| Retur pemasok | `sp_simpan_retur` | `retur` dan `detail_retur` |
+| Nota langsung | `sp_nota_manual` → `sp_catat_penjualan` | `penjualan` dan `detail_penjualan`, disertai alokasi akses |
+| Checkout web | `sp_buat_pesanan_web` | `pesanan` dan `item_pesanan` |
+| Bayar pesanan web | `sp_bayar_pesanan` → `sp_catat_penjualan` | Nota dan detail, alokasi akses, serta perubahan status pesanan menjadi lunas |
 
-**Mengapa saldo dan akses yang tersedia bisa berbeda?**
+Tunjukkan `sp_simpan_pengadaan` di [03_objek_sql.sql](../database/sql/03_objek_sql.sql). Prosedur menyimpan induk, mengambil ID baru, lalu mengaitkan detail ke ID itu. Bila salah satu rincian gagal, transaksi dibatalkan. Pengadaan, penerimaan, dan retur mengelola transaksi di prosedur. Untuk nota manual dan pesanan web, [TradeService](../app/Services/TradeService.php) membuka transaksi InnoDB yang membungkus pemanggilan prosedur di [06_web.sql](../database/sql/06_web.sql).
 
-Kartu stok mencatat jumlah masuk, keluar dan retur. Stok digital memuat unit akses individual. Jika saldo lima tetapi baru tiga kode diinput, etalase menampilkan tiga. Nilai diambil dari jumlah terkecil melalui `LEAST`. Retur di sini adalah pengembalian ke pemasok.
+### 4. Kasir hanya mengurus penjualan
 
-**Bagaimana menjaga privasi pembeli?**
+Rasentra memiliki satu toko dan satu pengelola. Kasir adalah petugas penjualan internal. Pemasok dicatat sebagai `vendor` tanpa login toko.
 
-Kata sandi login disimpan sebagai hash. Akses produk dienkripsi karena harus dapat dibuka kembali oleh penerima. Struk tamu memakai tautan rahasia. Setelah masuk, pembeli dapat menautkan satu struk lunas dengan token dan email yang cocok. Setelah terhubung, akses memerlukan sesi pemilik. Jaga kerahasiaan tautan selama struk masih berstatus tamu.
+- [EnsureStaff](../app/Http/Middleware/EnsureStaff.php) membaca `vw_akun_panel` setiap permintaan. Peran kasir (`idrole = 4`) hanya boleh membuka daftar penjualan, menyimpan nota, dan melihat rincian nota sendiri.
+- [StaffController](../app/Http/Controllers/StaffController.php) menyaring nota berdasarkan ID kasir dan `idpesanan IS NULL`. Nota web dan nota petugas lain tidak muncul. Akses langsung ke detail yang tidak berhak dilihat menghasilkan HTTP 404.
+- Kasir mengirim barang dan jumlah. Laravel menolak perubahan margin dari kasir. `sp_catat_penjualan` juga memeriksa peran dan menolak tarif khusus dari kasir. Pengelola (`idrole = 1`) mengatur margin bawaan dan dapat menyesuaikan transaksi tertentu.
 
-**Apa batas aplikasi saat ini?**
+## Pertanyaan yang mungkin diajukan dosen
 
-Demo pembayaran berjalan lokal. Integrasi pembayaran nyata perlu verifikasi notifikasi penyedia di server. Verifikasi kepemilikan email dan pengiriman email otomatis belum tersedia. WhatsApp hanya membuka draf konsultasi. Pengelola mengisi nomor pada **Ringkasan → Kontak WhatsApp**.
+**Bagaimana membuktikan satu pemanggilan menyimpan dua tabel?**
 
-## Jika waktu demo dipersingkat
+Buka satu pengadaan dan cocokkan `idpengadaan` pada dokumen dan detail. Tunjukkan satu `CALL sp_simpan_pengadaan` di controller, lalu kedua perintah `INSERT` di prosedur.
 
-Tunjukkan satu alur perubahan harga dari Rp99.000 menjadi Rp90.000, lalu perlihatkan nota dan mutasi stok. Gunakan kueri 3–6 untuk membuktikan hasilnya. Siapkan [skenario pengujian](DEMO.md) dan jalankan `php vendor/bin/phpunit --testdox` untuk memperlihatkan pengujian pembayaran berulang, hak akses, dan pembatalan transaksi.
+**Mengapa saldo masih nol setelah membuat pengadaan?**
+
+Pengadaan menyatakan barang yang dipesan. Barang baru diakui masuk saat penerimaan disahkan. Draf bisa diperiksa sebelum mengubah persediaan.
+
+**Apa bedanya stok kartu dan stok yang siap dijual?**
+
+Kartu stok menyimpan saldo administrasi. Akses digital adalah unit yang bisa dikirim. [vw_etalase](../database/sql/05_toko_web.sql) mengambil jumlah terkecil dari keduanya agar toko tidak menawarkan akses melebihi persediaan.
+
+**Bagaimana jika dua orang membeli unit terakhir?**
+
+Trigger mengunci barang dan membaca saldo terbaru. Prosedur mengalokasikan akses yang belum terpakai. Bila saldo atau akses kurang, transaksi gagal dan perubahan nota, detail, mutasi, serta alokasi dibatalkan bersama.
+
+**Kapan pesanan web masuk ke penjualan?**
+
+Saat checkout, pesanan berstatus `menunggu` dan belum mengurangi stok. Saat simulasi pembayaran berhasil, `sp_bayar_pesanan` menghubungkan pesanan ke nota. Prosedur mengunci pesanan dan melewati pesanan yang sudah lunas untuk mencegah nota ganda. Kasir membuat nota langsung tanpa tahap checkout web.
+
+**Apa bedanya margin bawaan, margin nonaktif, dan margin khusus?**
+
+Parameter `NULL` meminta tarif bawaan toko. Nilai aktif `0` menonaktifkan tambahan harga untuk transaksi itu. Pengelola dapat memilih tarif khusus pada nota baru atau pesanan web yang belum lunas. Tarif dan harga tersimpan pada transaksi sehingga nota lama tetap sama.
+
+**Apakah tambahan 10% berarti laba bersih 10%?**
+
+Itu *markup* atas harga dasar. Rp90.000 ditambah 10% menjadi Rp99.000. Selisih Rp9.000 setara sekitar 9,09% dari harga jual. Untuk menghitung laba bersih, masih diperlukan harga pokok aktual dan biaya lain.
+
+**Apa perbedaan view MySQL dan Blade?**
+
+View MySQL menyediakan data untuk aplikasi. Misalnya, `vw_kartu_stok` menggabungkan mutasi dan nama barang. Blade menyusun HTML yang dilihat pengguna. Aplikasi memakai SQL berparameter untuk mengakses view dan menjalankan `CALL` tanpa Query Builder.
+
+**Bagaimana tamu memperoleh struk dan menyimpan riwayat?**
+
+Tamu dapat membuka dan mencetak struk melalui tautan privat. Untuk menyimpan satu transaksi, pembeli masuk dari struk dengan email yang sesuai. Setelah tertaut, akses memerlukan sesi pemilik akun.
+
+**Bagian mana yang masih simulasi?**
+
+Pembayaran belum terhubung ke penyedia pembayaran nyata. WhatsApp membuka draf pesan untuk konsultasi. Verifikasi kepemilikan email dan pengiriman email otomatis belum tersedia.
+
+## Bukti pendukung
+
+Siapkan nomor pengadaan, penerimaan, nota, dan retur dari sesi demo. Sertakan hasil uji yang benar-benar dijalankan serta logbook mingguan HEBAT sesuai modul. Hindari menampilkan `.env`, token struk, atau kredensial asli.

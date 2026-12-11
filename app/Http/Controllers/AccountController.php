@@ -22,7 +22,7 @@ class AccountController
             'username' => 'required|email|max:190', 'password' => 'required|string|max:100',
             'token' => 'nullable|string|regex:/^[a-f0-9]{64}$/D',
         ]);
-        $user = DB::selectOne('SELECT * FROM user WHERE email=? AND idrole=3', [$data['username']]);
+        $user = DB::selectOne('SELECT * FROM vw_pembeli WHERE email=? AND idrole=3', [$data['username']]);
         if (! $user || ! password_verify($data['password'], $user->password)) {
             throw ValidationException::withMessages(['username' => 'Email atau kata sandi belum cocok.']);
         }
@@ -37,7 +37,7 @@ class AccountController
             'password' => 'required|string|confirmed|min:8|max:72', 'token' => 'nullable|string|regex:/^[a-f0-9]{64}$/D',
         ]);
         try {
-            DB::insert('INSERT INTO user (username,email,password,idrole) VALUES (?,?,?,3)',
+            DB::insert('INSERT INTO vw_pembeli (username,email,password,idrole) VALUES (?,?,?,3)',
                 [$data['username'], mb_strtolower($data['email']), password_hash($data['password'], PASSWORD_BCRYPT)]);
         } catch (QueryException $e) {
             if (($e->errorInfo[1] ?? 0) != 1062) {
@@ -46,7 +46,7 @@ class AccountController
             throw ValidationException::withMessages(['email' => 'Nama pengguna atau email telah terdaftar.']);
         }
 
-        return $this->signedIn($request, DB::selectOne('SELECT * FROM user WHERE iduser=?', [DB::getPdo()->lastInsertId()]));
+        return $this->signedIn($request, DB::selectOne('SELECT * FROM vw_pembeli WHERE iduser=?', [DB::getPdo()->lastInsertId()]));
     }
 
     private function signedIn(Request $request, object $user)
@@ -63,7 +63,7 @@ class AccountController
             return to_route('buyer.login', ['token' => $token]);
         }
         // Tautkan tepat satu pesanan. Login dengan email saja tidak boleh mengambil semua struk tamu.
-        $changed = DB::update("UPDATE pesanan SET idpembeli=? WHERE token=? AND email=? AND status='lunas'
+        $changed = DB::update("UPDATE vw_data_pesanan SET idpembeli=? WHERE token=? AND email=? AND status='lunas'
             AND idpembeli IS NULL", [session('buyer.iduser'), $token, session('buyer.email')]);
         if (! $changed) {
             return to_route('buyer.history')->withErrors(['token' => 'Struk belum dapat ditautkan. Gunakan akun dengan email yang sama dengan pesanan lunas.']);
@@ -77,9 +77,7 @@ class AccountController
         if (! session('buyer.iduser')) {
             return to_route('buyer.login');
         }
-        $orders = DB::select("SELECT p.*, (SELECT GROUP_CONCAT(nama_produk ORDER BY idbarang SEPARATOR ', ')
-            FROM item_pesanan WHERE idpesanan=p.idpesanan) AS produk FROM pesanan p
-            WHERE idpembeli=? ORDER BY idpesanan DESC", [session('buyer.iduser')]);
+        $orders = DB::select('SELECT * FROM vw_riwayat_pembeli WHERE idpembeli=? ORDER BY idpesanan DESC', [session('buyer.iduser')]);
 
         return response()->view('shop.history', compact('orders'))->header('Cache-Control', 'private, no-store');
     }

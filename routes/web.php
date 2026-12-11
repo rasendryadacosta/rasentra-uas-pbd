@@ -41,7 +41,7 @@ Route::middleware('staff')->group(function () {
 
         Route::get('/barang', [StaffController::class, 'products'])->name('products');
         Route::post('/barang', [StaffController::class, 'storeProduct'])->name('products.store');
-        Route::put('/barang/{id}', [StaffController::class, 'updateProduct'])->whereNumber('id')->name('products.update');
+        Route::match(['put', 'patch'], '/barang/{id}', [StaffController::class, 'updateProduct'])->whereNumber('id')->name('products.update');
         Route::delete('/barang/{id}', [StaffController::class, 'destroyProduct'])->whereNumber('id')->name('products.destroy');
 
         Route::get('/pengadaan', [StaffController::class, 'procurement'])->name('procurement');

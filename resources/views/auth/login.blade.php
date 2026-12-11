@@ -1,11 +1,11 @@
 @extends('layouts.panel')
-@section('title', 'Masuk pengelola')
+@section('title', 'Masuk ke panel toko')
 @section('body')
 <main class="login-main">
     <section class="panel login-card">
-        <div class="eyebrow">Pengelola</div>
+        <div class="eyebrow">Panel toko</div>
         <h1>Masuk ke panel</h1>
-        <p class="muted">Gunakan akun pengelola Rasentra.</p>
+        <p class="muted">Gunakan akun pengelola atau kasir Rasentra.</p>
         @include('partials.feedback')
         <form action="{{ route('login.store') }}" method="post">
             @csrf

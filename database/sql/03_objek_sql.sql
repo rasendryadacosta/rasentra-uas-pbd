@@ -10,6 +10,10 @@ DROP TRIGGER IF EXISTS trg_margin_tolak_hapus$$
 DROP PROCEDURE IF EXISTS sp_sahkan_penerimaan$$
 DROP PROCEDURE IF EXISTS sp_simpan_penerimaan$$
 DROP PROCEDURE IF EXISTS sp_simpan_pengadaan$$
+DROP TRIGGER IF EXISTS trg_stok_penjualan$$
+DROP TRIGGER IF EXISTS trg_stok_retur$$
+DROP TRIGGER IF EXISTS trg_hitung_detail_penjualan$$
+DROP TRIGGER IF EXISTS trg_hitung_detail_pengadaan$$
 DROP TRIGGER IF EXISTS trg_penerimaan_disahkan$$
 DROP TRIGGER IF EXISTS trg_penerimaan_mulai_draft$$
 DROP TRIGGER IF EXISTS trg_detail_penerimaan_tambah$$
@@ -60,7 +64,7 @@ SELECT b.idbarang, b.nama, b.jenis, b.deskripsi, b.pengiriman,
                     WHEN 'R' THEN 'Rapat' END AS kategori,
        b.idsatuan, s.nama_satuan, b.harga AS harga_dasar,
        m.status AS margin_aktif, m.persen AS margin_persen,
-       fn_harga_jual(b.harga, m.status, m.persen) AS harga_jual,
+       CAST(IF(m.status = 1, ROUND(b.harga * (100 + m.persen) / 100, 0), b.harga) AS SIGNED) AS harga_jual,
        COALESCE(k.stock, 0) AS stok
 FROM barang b
 JOIN toko t ON t.idtoko = b.idtoko
@@ -74,16 +78,17 @@ LEFT JOIN kartu_stok k ON k.idkartu_stok = (
 )
 WHERE b.status = 1 AND s.status = 1$$
 
--- Pemanggil sudah mengunci baris barang yang bersangkutan. FOR UPDATE
--- membaca saldo terbaru setelah transaksi lain selesai, termasuk saat
--- pengesahan dijalankan langsung dari sesi MySQL dengan REPEATABLE READ.
-CREATE PROCEDURE sp_baca_saldo_stok(IN p_idbarang INT, OUT p_saldo INT)
-READS SQL DATA
+-- Nilai per baris dihitung saat data masuk. Prosedur mengakumulasi detail tersimpan.
+CREATE TRIGGER trg_hitung_detail_pengadaan
+BEFORE INSERT ON detail_pengadaan
+FOR EACH ROW
 BEGIN
-    DECLARE CONTINUE HANDLER FOR NOT FOUND SET p_saldo = 0;
-    SET p_saldo = 0;
-    SELECT stock INTO p_saldo FROM kartu_stok
-    WHERE idbarang = p_idbarang ORDER BY idkartu_stok DESC LIMIT 1 FOR UPDATE;
+    DECLARE nilai BIGINT;
+    SET nilai = fn_subtotal_barang(NEW.harga_satuan, NEW.jumlah);
+    IF nilai > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Subtotal pengadaan melebihi kapasitas nilai.';
+    END IF;
+    SET NEW.sub_total = nilai;
 END$$
 
 -- Kita wajib mulai dari draft supaya setiap stok masuk melewati trigger pengesahan.
@@ -102,22 +107,34 @@ CREATE TRIGGER trg_detail_penerimaan_tambah
 BEFORE INSERT ON detail_penerimaan
 FOR EACH ROW
 BEGIN
+    DECLARE nilai BIGINT;
     DECLARE status_nota CHAR(1) DEFAULT NULL;
     SELECT status INTO status_nota FROM penerimaan WHERE idpenerimaan = NEW.idpenerimaan FOR UPDATE;
     IF status_nota IS NULL OR status_nota <> 'D' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Detail hanya bisa ditambah ke penerimaan berstatus draft.';
     END IF;
+    SET nilai = fn_subtotal_barang(NEW.harga_satuan_terima, NEW.jumlah_terima);
+    IF nilai > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Subtotal penerimaan melebihi kapasitas nilai.';
+    END IF;
+    SET NEW.sub_total_terima = nilai;
 END$$
 
 CREATE TRIGGER trg_detail_penerimaan_ubah
 BEFORE UPDATE ON detail_penerimaan
 FOR EACH ROW
 BEGIN
+    DECLARE nilai BIGINT;
     DECLARE status_nota CHAR(1) DEFAULT NULL;
     SELECT status INTO status_nota FROM penerimaan WHERE idpenerimaan = OLD.idpenerimaan FOR UPDATE;
     IF status_nota IS NULL OR status_nota <> 'D' OR NEW.idpenerimaan <> OLD.idpenerimaan THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Detail hanya bisa diubah dalam draft penerimaan yang sama.';
     END IF;
+    SET nilai = fn_subtotal_barang(NEW.harga_satuan_terima, NEW.jumlah_terima);
+    IF nilai > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Subtotal penerimaan melebihi kapasitas nilai.';
+    END IF;
+    SET NEW.sub_total_terima = nilai;
 END$$
 
 CREATE TRIGGER trg_detail_penerimaan_hapus
@@ -183,7 +200,11 @@ BEGIN
                 LEAVE stok_masuk;
             END IF;
             SELECT b.idbarang INTO barang_terkunci FROM barang b WHERE b.idbarang = barang_id FOR UPDATE;
-            CALL sp_baca_saldo_stok(barang_id, saldo_awal);
+            -- Kunci saldo terbaru setelah baris barang terkunci. Saldo awal barang baru adalah nol.
+            SET saldo_awal = COALESCE((
+                SELECT k.stock FROM kartu_stok k WHERE k.idbarang = barang_id
+                ORDER BY k.idkartu_stok DESC LIMIT 1 FOR UPDATE
+            ), 0);
             IF CAST(saldo_awal AS SIGNED) + jumlah_terima > 2147483647 THEN
                 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Jumlah penerimaan melebihi kapasitas saldo barang.';
             END IF;
@@ -194,6 +215,79 @@ BEGIN
         CLOSE detail;
         UPDATE pengadaan SET status = 'S' WHERE idpengadaan = NEW.idpengadaan;
     END IF;
+END$$
+
+-- Gunakan tarif yang sudah disimpan pada nota, termasuk jika nilainya dinonaktifkan.
+CREATE TRIGGER trg_hitung_detail_penjualan
+BEFORE INSERT ON detail_penjualan
+FOR EACH ROW
+BEGIN
+    DECLARE aktif TINYINT;
+    DECLARE persen_nota DECIMAL(5,2);
+    DECLARE harga BIGINT;
+    DECLARE nilai BIGINT;
+    SELECT p.margin_aktif, p.margin_persen INTO aktif, persen_nota
+    FROM penjualan p WHERE p.idpenjualan = NEW.penjualan_idpenjualan FOR SHARE;
+    SET harga = fn_harga_jual(NEW.harga_dasar, aktif, persen_nota);
+    IF harga > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Harga jual melebihi kapasitas nilai.';
+    END IF;
+    SET nilai = fn_subtotal_barang(harga, NEW.jumlah);
+    IF nilai > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Subtotal penjualan melebihi kapasitas nilai.';
+    END IF;
+    SET NEW.harga_satuan = harga;
+    SET NEW.subtotal = nilai;
+END$$
+
+-- J dan R mengurangi saldo setelah detail tersimpan. Kunci barang lebih dulu
+-- agar setiap transaksi membaca saldo terbaru, termasuk saat stok habis.
+CREATE TRIGGER trg_stok_penjualan
+AFTER INSERT ON detail_penjualan
+FOR EACH ROW
+BEGIN
+    DECLARE barang_terkunci INT;
+    DECLARE saldo_awal INT;
+    SELECT idbarang INTO barang_terkunci FROM barang WHERE idbarang = NEW.idbarang FOR UPDATE;
+    -- Kunci saldo terbaru setelah baris barang terkunci. Saldo awal barang baru adalah nol.
+    SET saldo_awal = COALESCE((
+        SELECT k.stock FROM kartu_stok k WHERE k.idbarang = NEW.idbarang
+        ORDER BY k.idkartu_stok DESC LIMIT 1 FOR UPDATE
+    ), 0);
+    IF NEW.jumlah > saldo_awal THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Stok tidak cukup. Seluruh nota penjualan dibatalkan.';
+    END IF;
+    INSERT INTO kartu_stok (jenis_transaksi, masuk, keluar, stock, idtransaksi, idbarang)
+    VALUES ('J', 0, NEW.jumlah, saldo_awal - NEW.jumlah, NEW.penjualan_idpenjualan, NEW.idbarang);
+END$$
+
+CREATE TRIGGER trg_stok_retur
+AFTER INSERT ON detail_retur
+FOR EACH ROW
+BEGIN
+    DECLARE barang_id INT DEFAULT NULL;
+    DECLARE saldo_awal INT;
+    IF NEW.idretur > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ID retur melebihi kapasitas referensi kartu stok.';
+    END IF;
+    SELECT b.idbarang INTO barang_id
+    FROM detail_penerimaan d
+    JOIN retur r ON r.idpenerimaan = d.idpenerimaan AND r.idretur = NEW.idretur
+    JOIN barang b ON b.idbarang = d.barang_idbarang
+    WHERE d.iddetail_penerimaan = NEW.iddetail_penerimaan FOR UPDATE OF b;
+    IF barang_id IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Detail retur tidak sesuai dengan penerimaan asal.';
+    END IF;
+    -- Kunci saldo terbaru setelah baris barang terkunci. Saldo awal barang baru adalah nol.
+    SET saldo_awal = COALESCE((
+        SELECT k.stock FROM kartu_stok k WHERE k.idbarang = barang_id
+        ORDER BY k.idkartu_stok DESC LIMIT 1 FOR UPDATE
+    ), 0);
+    IF NEW.jumlah > saldo_awal THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Jumlah retur melebihi stok yang tersedia.';
+    END IF;
+    INSERT INTO kartu_stok (jenis_transaksi, masuk, keluar, stock, idtransaksi, idbarang)
+    VALUES ('R', 0, NEW.jumlah, saldo_awal - NEW.jumlah, NEW.idretur, barang_id);
 END$$
 
 CREATE PROCEDURE sp_simpan_pengadaan(IN p_iduser INT, IN p_idvendor INT, IN p_items JSON)
@@ -214,18 +308,14 @@ BEGIN
     IF p_items IS NULL OR JSON_TYPE(p_items) <> 'ARRAY' OR JSON_LENGTH(p_items) NOT BETWEEN 1 AND 100 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Pengadaan harus berisi 1 sampai 100 barang.';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser)
+    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser AND idrole = 1)
         OR NOT EXISTS (SELECT 1 FROM vendor WHERE idvendor = p_idvendor AND status = 'A') THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Petugas atau pemasok aktif tidak ditemukan.';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Pengelola atau pemasok aktif tidak ditemukan.';
     END IF;
 
-    SELECT COUNT(DISTINCT j.idbarang),
-           SUM(CASE WHEN j.jumlah BETWEEN 1 AND 2147483647 AND j.harga_satuan BETWEEN 0 AND 2147483647
-                    THEN j.jumlah * j.harga_satuan ELSE 0 END)
-    INTO jumlah_baris, total_baris
+    SELECT COUNT(DISTINCT j.idbarang) INTO jumlah_baris
     FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
-        idbarang BIGINT PATH '$.idbarang', jumlah DECIMAL(20, 0) PATH '$.jumlah',
-        harga_satuan DECIMAL(20, 0) PATH '$.harga_satuan'
+        idbarang BIGINT PATH '$.idbarang'
     )) j
     JOIN barang b ON b.idbarang = j.idbarang AND b.status = 1;
     IF jumlah_baris <> JSON_LENGTH(p_items) OR EXISTS (
@@ -238,19 +328,21 @@ BEGIN
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Barang pengadaan harus aktif, unik, dan punya jumlah serta harga yang valid.';
     END IF;
-    IF total_baris > 2147483647 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Total pengadaan melebihi kapasitas nilai nota.';
-    END IF;
-
-    INSERT INTO pengadaan (user_iduser, status, vendor_idvendor, subtotal_nilai, ppn, total_nilai)
-    VALUES (p_iduser, 'P', p_idvendor, total_baris, 0, total_baris);
+    INSERT INTO pengadaan (user_iduser, status, vendor_idvendor)
+    VALUES (p_iduser, 'P', p_idvendor);
     SET pengadaan_id = LAST_INSERT_ID();
 
     INSERT INTO detail_pengadaan (harga_satuan, jumlah, sub_total, idbarang, idpengadaan)
-    SELECT j.harga_satuan, j.jumlah, fn_subtotal_barang(j.harga_satuan, j.jumlah), j.idbarang, pengadaan_id
+    SELECT j.harga_satuan, j.jumlah, 0, j.idbarang, pengadaan_id
     FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
         idbarang INT PATH '$.idbarang', jumlah INT PATH '$.jumlah', harga_satuan INT PATH '$.harga_satuan'
     )) j;
+    SELECT SUM(sub_total) INTO total_baris FROM detail_pengadaan WHERE idpengadaan = pengadaan_id;
+    IF total_baris > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Total pengadaan melebihi kapasitas nilai nota.';
+    END IF;
+    UPDATE pengadaan SET subtotal_nilai = total_baris, total_nilai = total_baris
+    WHERE idpengadaan = pengadaan_id;
     COMMIT;
     SELECT pengadaan_id AS idpengadaan;
 END$$
@@ -273,8 +365,8 @@ BEGIN
     IF p_items IS NULL OR JSON_TYPE(p_items) <> 'ARRAY' OR JSON_LENGTH(p_items) NOT BETWEEN 1 AND 100 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penerimaan harus berisi 1 sampai 100 barang.';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Petugas tidak ditemukan.';
+    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser AND idrole = 1) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Akses pengelola diperlukan.';
     END IF;
 
     -- Satu pengadaan hanya punya satu penerimaan. Kunci pesanan supaya
@@ -309,24 +401,13 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Daftar barang dan jumlah penerimaan harus sama dengan pengadaan.';
     END IF;
 
-    IF EXISTS (
-        SELECT 1 FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
-            idbarang INT PATH '$.idbarang', jumlah INT PATH '$.jumlah', harga_satuan INT PATH '$.harga_satuan'
-        )) j
-        JOIN detail_pengadaan d ON d.idpengadaan = p_idpengadaan AND d.idbarang = j.idbarang
-        WHERE fn_subtotal_barang(COALESCE(j.harga_satuan, d.harga_satuan), j.jumlah) > 2147483647
-    ) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Subtotal penerimaan melebihi kapasitas nilai.';
-    END IF;
-
     -- Draft mencatat barang yang tiba. Saldo baru berubah saat draft disahkan.
     INSERT INTO penerimaan (status, idpengadaan, iduser)
     VALUES ('D', p_idpengadaan, p_iduser);
     SET penerimaan_id = LAST_INSERT_ID();
 
     INSERT INTO detail_penerimaan (idpenerimaan, barang_idbarang, jumlah_terima, harga_satuan_terima, sub_total_terima)
-    SELECT penerimaan_id, j.idbarang, j.jumlah, COALESCE(j.harga_satuan, d.harga_satuan),
-           fn_subtotal_barang(COALESCE(j.harga_satuan, d.harga_satuan), j.jumlah)
+    SELECT penerimaan_id, j.idbarang, j.jumlah, COALESCE(j.harga_satuan, d.harga_satuan), 0
     FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
         idbarang INT PATH '$.idbarang', jumlah INT PATH '$.jumlah', harga_satuan INT PATH '$.harga_satuan'
     )) j
@@ -347,8 +428,8 @@ BEGIN
 
     SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
     START TRANSACTION;
-    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Petugas tidak ditemukan.';
+    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser AND idrole = 1) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Akses pengelola diperlukan.';
     END IF;
     -- Pembaruan bersyarat hanya mengesahkan draft. Trigger menulis catatan
     -- masuk dalam transaksi yang sama dan kegagalan membatalkan pengesahan.
@@ -376,12 +457,10 @@ BEGIN
     DECLARE nama_item VARCHAR(45);
     DECLARE toko_id INT;
     DECLARE toko_nama VARCHAR(100);
-    DECLARE harga_jual BIGINT;
-    DECLARE saldo_awal INT;
+    DECLARE peran INT;
     DECLARE margin_id INT;
     DECLARE aktif_nota TINYINT;
     DECLARE persen_nota DECIMAL(5,2);
-    DECLARE subtotal_item BIGINT;
     DECLARE subtotal_nota BIGINT DEFAULT 0;
     DECLARE dasar_nota BIGINT DEFAULT 0;
     DECLARE daftar_barang CURSOR FOR
@@ -395,8 +474,15 @@ BEGIN
     IF p_items IS NULL OR JSON_TYPE(p_items) <> 'ARRAY' OR JSON_LENGTH(p_items) NOT BETWEEN 1 AND 100 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penjualan harus berisi 1 sampai 100 barang.';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser AND idrole = 1) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Petugas tidak ditemukan.';
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR NOT FOUND SET peran = NULL;
+        SELECT idrole INTO peran FROM user WHERE iduser = p_iduser FOR SHARE;
+    END;
+    IF peran IS NULL OR peran NOT IN (1,4) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penjualan hanya dapat dicatat pengelola atau kasir.';
+    END IF;
+    IF peran = 4 AND (p_margin_aktif IS NOT NULL OR p_persen IS NOT NULL) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Kasir hanya dapat memakai margin bawaan.';
     END IF;
     IF EXISTS (
         SELECT 1 FROM JSON_TABLE(p_items, '$[*]' COLUMNS (pos FOR ORDINALITY)) i
@@ -451,39 +537,30 @@ BEGIN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Produk tidak tersedia atau perlu konsultasi terlebih dahulu.';
         END IF;
 
-        CALL sp_baca_saldo_stok(barang_id, saldo_awal);
-        IF jumlah_item > saldo_awal THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Stok tidak cukup. Seluruh nota penjualan dibatalkan.';
-        END IF;
-
-        SET harga_jual = fn_harga_jual(dasar_item, aktif_nota, persen_nota);
-        IF harga_jual > 2147483647 THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Harga jual melebihi kapasitas nilai.';
-        END IF;
-        SET subtotal_item = fn_subtotal_barang(harga_jual, jumlah_item);
-        SET subtotal_nota = subtotal_nota + subtotal_item;
-        SET dasar_nota = dasar_nota + fn_subtotal_barang(dasar_item, jumlah_item);
-        IF subtotal_nota > 2147483647 THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Total penjualan melebihi kapasitas nilai nota.';
-        END IF;
-
         -- Perubahan nama, harga, dan persentase berikutnya tidak mengubah struk ini.
         INSERT INTO detail_penjualan (
             harga_satuan, jumlah, subtotal, penjualan_idpenjualan, idbarang,
             harga_dasar, nama_produk, idtoko, nama_toko
         ) VALUES (
-            harga_jual, jumlah_item, subtotal_item, p_idpenjualan, barang_id,
+            0, jumlah_item, 0, p_idpenjualan, barang_id,
             dasar_item, nama_item, toko_id, toko_nama
         );
-
-        INSERT INTO kartu_stok (jenis_transaksi, masuk, keluar, stock, idtransaksi, idbarang)
-        VALUES ('J', 0, jumlah_item, saldo_awal - jumlah_item, p_idpenjualan, barang_id);
     END LOOP;
     CLOSE daftar_barang;
 
+    -- Trigger detail sudah membulatkan harga per unit dan menghitung subtotal baris.
+    SELECT SUM(d.subtotal), SUM(CAST(d.harga_dasar AS SIGNED) * d.jumlah)
+    INTO subtotal_nota, dasar_nota
+    FROM detail_penjualan d WHERE d.penjualan_idpenjualan = p_idpenjualan;
+    IF subtotal_nota > 2147483647 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Total penjualan melebihi kapasitas nilai nota.';
+    END IF;
     UPDATE penjualan SET subtotal_nilai = subtotal_nota, total_nilai = subtotal_nota,
         total_dasar = dasar_nota, nilai_margin = subtotal_nota - dasar_nota
     WHERE idpenjualan = p_idpenjualan;
+
+    -- Jika akses tidak cukup, pemanggil membatalkan nota beserta seluruh mutasi.
+    CALL sp_alokasi_akses(p_idpenjualan);
 END$$
 
 -- Panggil prosedur ini dari panel petugas atau klien SQL untuk nota mandiri.
@@ -512,15 +589,12 @@ BEGIN
     DECLARE retur_id BIGINT;
     DECLARE status_penerimaan CHAR(1);
     DECLARE detail_id BIGINT;
-    DECLARE barang_id INT;
     DECLARE jumlah_item INT;
     DECLARE jumlah_diterima INT;
     DECLARE alasan_retur VARCHAR(200);
     DECLARE jumlah_pernah_diretur BIGINT;
-    DECLARE barang_terkunci INT;
-    DECLARE saldo_awal INT;
     DECLARE detail CURSOR FOR
-        SELECT d.iddetail_penerimaan, d.barang_idbarang, d.jumlah_terima, j.jumlah, TRIM(j.alasan)
+        SELECT d.iddetail_penerimaan, d.jumlah_terima, j.jumlah, TRIM(j.alasan)
         FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
             iddetail_penerimaan BIGINT PATH '$.iddetail_penerimaan',
             jumlah INT PATH '$.jumlah', alasan VARCHAR(200) PATH '$.alasan'
@@ -540,8 +614,8 @@ BEGIN
     IF p_items IS NULL OR JSON_TYPE(p_items) <> 'ARRAY' OR JSON_LENGTH(p_items) NOT BETWEEN 1 AND 100 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Retur harus berisi 1 sampai 100 barang.';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Petugas tidak ditemukan.';
+    IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser AND idrole = 1) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Akses pengelola diperlukan.';
     END IF;
     BEGIN
         DECLARE CONTINUE HANDLER FOR NOT FOUND SET status_penerimaan = NULL;
@@ -569,32 +643,20 @@ BEGIN
 
     INSERT INTO retur (idpenerimaan, iduser) VALUES (p_idpenerimaan, p_iduser);
     SET retur_id = LAST_INSERT_ID();
-    IF retur_id > 2147483647 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ID retur melebihi kapasitas referensi kartu stok.';
-    END IF;
-
     OPEN detail;
     retur_barang: LOOP
-        FETCH detail INTO detail_id, barang_id, jumlah_diterima, jumlah_item, alasan_retur;
+        FETCH detail INTO detail_id, jumlah_diterima, jumlah_item, alasan_retur;
         IF selesai THEN
             LEAVE retur_barang;
         END IF;
-        SELECT b.idbarang INTO barang_terkunci FROM barang b WHERE b.idbarang = barang_id FOR UPDATE;
-        CALL sp_baca_saldo_stok(barang_id, saldo_awal);
-
-        -- Retur perlu lolos dua batas. Jumlah yang pernah masuk dari
-        -- penerimaan ini dan saldo jual yang masih tersedia saat ini.
+        -- Penerimaan asal sudah dikunci. Trigger memeriksa saldo barang secara terpisah.
         SELECT COALESCE(SUM(d.jumlah), 0) INTO jumlah_pernah_diretur
         FROM detail_retur d WHERE d.iddetail_penerimaan = detail_id;
-        IF jumlah_pernah_diretur + jumlah_item > jumlah_diterima OR jumlah_item > saldo_awal THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Jumlah retur melebihi sisa penerimaan atau stok yang tersedia.';
+        IF jumlah_pernah_diretur + jumlah_item > jumlah_diterima THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Jumlah retur melebihi sisa penerimaan.';
         END IF;
         INSERT INTO detail_retur (jumlah, alasan, idretur, iddetail_penerimaan)
         VALUES (jumlah_item, alasan_retur, retur_id, detail_id);
-
-        -- Jenis R membuat idtransaksi dibaca sebagai idretur ke pemasok.
-        INSERT INTO kartu_stok (jenis_transaksi, masuk, keluar, stock, idtransaksi, idbarang)
-        VALUES ('R', 0, jumlah_item, saldo_awal - jumlah_item, retur_id, barang_id);
     END LOOP;
     CLOSE detail;
 

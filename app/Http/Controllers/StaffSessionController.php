@@ -10,11 +10,13 @@ class StaffSessionController
     public function create(Request $request)
     {
         $id = $request->session()->get('staff.iduser');
-        if ($id && DB::selectOne('SELECT u.iduser FROM user u JOIN toko t ON t.iduser = u.iduser
-            WHERE u.iduser = ? AND u.idrole = 1 AND t.idtoko = 1', [$id])) {
-            return to_route('staff.dashboard');
+        if ($id) {
+            $account = DB::selectOne('SELECT iduser, username, idrole FROM vw_akun_panel WHERE iduser = ?', [$id]);
+            if ($account) {
+                return $this->enter($request, $account);
+            }
+            $request->session()->forget('staff');
         }
-        $request->session()->forget('staff');
 
         return view('auth.login');
     }
@@ -25,26 +27,34 @@ class StaffSessionController
             'username' => 'required|string|max:45',
             'password' => 'required|string|max:100',
             'idtoko' => 'missing',
+            'idrole' => 'missing',
         ]);
-        $account = DB::selectOne('SELECT u.iduser, u.username, u.password
-            FROM user u JOIN toko t ON t.iduser = u.iduser
-            WHERE u.username = ? AND u.idrole = 1 AND t.idtoko = 1', [$data['username']]);
+        $account = DB::selectOne('SELECT iduser, username, password, idrole FROM vw_akun_panel
+            WHERE username = ?', [$data['username']]);
         if (! $account || ! password_verify($data['password'], $account->password)) {
             return back()->withErrors(['username' => 'Nama pengguna atau kata sandi belum cocok.'])
                 ->withInput($request->only('username'));
         }
 
-        // Hanya pertahankan sesi belanja saat beralih ke panel pengelola.
+        // Hanya pertahankan sesi belanja saat beralih ke panel.
         $shopping = $request->session()->only(['cart', 'buyer']);
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         $request->session()->put($shopping);
+
+        return $this->enter($request, $account);
+    }
+
+    private function enter(Request $request, object $account)
+    {
+        $role = (int) $account->idrole;
         $request->session()->put('staff', [
             'iduser' => (int) $account->iduser,
             'username' => $account->username,
+            'idrole' => $role,
         ]);
 
-        return to_route('staff.dashboard');
+        return to_route($role === 4 ? 'staff.sales' : 'staff.dashboard');
     }
 
     public function destroy(Request $request)

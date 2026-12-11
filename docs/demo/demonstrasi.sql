@@ -20,10 +20,16 @@ FROM vw_katalog_barang k JOIN vw_etalase e ON e.idbarang=k.idbarang
 WHERE k.pengiriman <> 'konsultasi'
 ORDER BY k.idbarang;
 
--- 3. Bandingkan hasil fungsi tanpa mengganti tarif toko.
-SELECT fn_harga_jual(90000,1,10) AS aktif,
-       fn_harga_jual(90000,0,10) AS nonaktif,
-       fn_harga_jual(90000,1,12.50) AS desimal;
+-- 3. Hanya trigger yang mengubah saldo atau memanggil function harga dan subtotal.
+SELECT TRIGGER_NAME AS pemicu, EVENT_OBJECT_TABLE AS tabel_asal,
+       ACTION_TIMING AS waktu, EVENT_MANIPULATION AS operasi,
+       ACTION_STATEMENT LIKE '%INSERT INTO kartu_stok%' AS menulis_stok,
+       ACTION_STATEMENT LIKE '%fn_harga_jual%' AS hitung_harga,
+       ACTION_STATEMENT LIKE '%fn_subtotal_barang%' AS hitung_subtotal
+FROM information_schema.TRIGGERS
+WHERE TRIGGER_SCHEMA=DATABASE()
+  AND (ACTION_STATEMENT LIKE '%INSERT INTO kartu_stok%' OR ACTION_STATEMENT REGEXP 'fn_(harga_jual|subtotal_barang)')
+ORDER BY pemicu;
 
 -- 4. Sebelum dan sesudah tombol Perbarui tagihan. Cocokkan kode pesanan.
 SELECT p.kode, p.versi, p.status, p.total_dasar, p.margin_aktif, p.margin_persen,
@@ -57,3 +63,19 @@ UNION ALL
 SELECT ROUTINE_TYPE, ROUTINE_NAME FROM information_schema.ROUTINES
 WHERE ROUTINE_SCHEMA=DATABASE()
 ORDER BY jenis, nama;
+
+-- 8. Satu pengadaan memiliki satu header dan beberapa baris detail.
+SELECT p.idpengadaan, p.status, p.subtotal_nilai, COUNT(d.iddetail_pengadaan) AS baris_detail,
+       SUM(d.sub_total) AS jumlah_detail
+FROM pengadaan p JOIN detail_pengadaan d ON d.idpengadaan=p.idpengadaan
+GROUP BY p.idpengadaan, p.status, p.subtotal_nilai
+ORDER BY p.idpengadaan DESC LIMIT 5;
+
+-- 9. Setelah kasir mencatat penjualan, cocokkan nota, detail dan mutasi J.
+SELECT p.idpenjualan, u.username, d.nama_produk, d.jumlah, d.subtotal,
+       k.keluar, k.stock AS saldo_setelah_nota
+FROM penjualan p JOIN user u ON u.iduser=p.iduser
+JOIN detail_penjualan d ON d.penjualan_idpenjualan=p.idpenjualan
+LEFT JOIN kartu_stok k ON k.jenis_transaksi='J'
+       AND k.idtransaksi=p.idpenjualan AND k.idbarang=d.idbarang
+WHERE u.idrole=4 ORDER BY p.idpenjualan DESC, d.iddetail_penjualan LIMIT 10;

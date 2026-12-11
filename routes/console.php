@@ -12,7 +12,7 @@ Artisan::command('rasentra:demo', function (DigitalStock $stock) {
     }
     DB::transaction(function () use ($stock) {
         $products = DB::select('SELECT * FROM vw_katalog_barang WHERE pengiriman <> ? ORDER BY idbarang', ['konsultasi']);
-        if (DB::selectOne('SELECT COUNT(*) AS n FROM stok_digital')->n || DB::selectOne('SELECT COUNT(*) AS n FROM penjualan')->n) {
+        if (DB::selectOne('SELECT COUNT(*) AS n FROM vw_data_stok_digital')->n || DB::selectOne('SELECT COUNT(*) AS n FROM vw_nota_penjualan')->n) {
             throw new RuntimeException('Data sudah pernah diisi. Tidak ada akses yang ditambahkan.');
         }
         if (array_sum(array_column($products, 'stok')) < 1) {

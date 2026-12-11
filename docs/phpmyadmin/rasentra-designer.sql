@@ -1,6 +1,6 @@
 -- Tata letak Designer untuk Rasentra. Diuji pada MySQL 8.0.30 dan phpMyAdmin 5.2.
 -- Jalankan hanya jika kedua tabel penyimpanan Designer sudah tersedia.
--- Mengembalikan posisi objek pada lima halaman bernama sama, termasuk posisi yang dipindah manual.
+-- Mengembalikan posisi objek pada enam halaman bernama sama, termasuk posisi yang dipindah manual.
 -- Tidak mengubah tabel aplikasi, data transaksi, atau pengaturan harga.
 
 USE phpmyadmin;
@@ -101,6 +101,40 @@ INSERT INTO pma__table_coords (db_name, table_name, pdf_page_number, x, y) VALUE
     (@rasentra_db, 'vw_katalog_barang', @halaman, 65, 520),
     (@rasentra_db, 'vw_etalase', @halaman, 455, 520),
     (@rasentra_db, 'margin_penjualan', @halaman, 840, 695)
+AS pos_baru ON DUPLICATE KEY UPDATE x=pos_baru.x, y=pos_baru.y;
+
+SET @judul = '05 - View aplikasi';
+INSERT INTO pma__pdf_pages (db_name, page_descr)
+SELECT @rasentra_db, @judul FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM pma__pdf_pages WHERE db_name=@rasentra_db AND page_descr=@judul);
+SET @halaman = (SELECT MIN(page_nr) FROM pma__pdf_pages WHERE db_name=@rasentra_db AND page_descr=@judul);
+INSERT INTO pma__table_coords (db_name, table_name, pdf_page_number, x, y) VALUES
+    (@rasentra_db, 'vw_katalog_barang', @halaman, 80, 50),
+    (@rasentra_db, 'vw_etalase', @halaman, 80, 569),
+    (@rasentra_db, 'vw_master_barang', @halaman, 80, 1060),
+    (@rasentra_db, 'vw_satuan_aktif', @halaman, 80, 1468),
+    (@rasentra_db, 'vw_vendor_aktif', @halaman, 80, 1599),
+    (@rasentra_db, 'vw_pengadaan', @halaman, 487, 50),
+    (@rasentra_db, 'vw_detail_pengadaan', @halaman, 487, 347),
+    (@rasentra_db, 'vw_penerimaan', @halaman, 487, 617),
+    (@rasentra_db, 'vw_detail_penerimaan', @halaman, 487, 831),
+    (@rasentra_db, 'vw_kandidat_retur', @halaman, 487, 1073),
+    (@rasentra_db, 'vw_retur', @halaman, 487, 1315),
+    (@rasentra_db, 'vw_kartu_stok', @halaman, 487, 1529),
+    (@rasentra_db, 'vw_data_pesanan', @halaman, 894, 50),
+    (@rasentra_db, 'vw_data_item_pesanan', @halaman, 894, 541),
+    (@rasentra_db, 'vw_pesanan_panel', @halaman, 894, 866),
+    (@rasentra_db, 'vw_riwayat_pembeli', @halaman, 894, 1246),
+    (@rasentra_db, 'vw_pembeli', @halaman, 894, 1543),
+    (@rasentra_db, 'vw_nota_penjualan', @halaman, 1301, 50),
+    (@rasentra_db, 'vw_baris_nota', @halaman, 1301, 458),
+    (@rasentra_db, 'vw_akses_nota', @halaman, 1301, 755),
+    (@rasentra_db, 'vw_data_stok_digital', @halaman, 1301, 941),
+    (@rasentra_db, 'vw_data_margin_penjualan', @halaman, 1301, 1183),
+    (@rasentra_db, 'vw_data_barang', @halaman, 1708, 50),
+    (@rasentra_db, 'vw_data_toko', @halaman, 1708, 375),
+    (@rasentra_db, 'vw_akun_panel', @halaman, 1708, 561),
+    (@rasentra_db, 'vw_ringkasan_panel', @halaman, 1708, 775)
 AS pos_baru ON DUPLICATE KEY UPDATE x=pos_baru.x, y=pos_baru.y;
 
 COMMIT;

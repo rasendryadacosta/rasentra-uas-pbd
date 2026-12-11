@@ -19,9 +19,9 @@ CREATE TABLE user (
     UNIQUE KEY uk_user_email (email),
     idrole INT NOT NULL,
     UNIQUE KEY uk_user_username (username),
-    -- Indeks unik mengizinkan banyak NULL (pembeli), tetapi hanya satu pengelola.
+    -- Indeks unik mengizinkan banyak NULL (pembeli dan kasir), tetapi hanya satu pengelola.
     UNIQUE KEY uk_satu_pengelola ((IF(idrole=1, 1, NULL))),
-    CONSTRAINT ck_peran_rasentra CHECK (idrole IN (1,3)),
+    CONSTRAINT ck_peran_rasentra CHECK (idrole IN (1,3,4)),
     CONSTRAINT fk_user_role FOREIGN KEY (idrole) REFERENCES role (idrole)
 ) ENGINE=InnoDB;
 

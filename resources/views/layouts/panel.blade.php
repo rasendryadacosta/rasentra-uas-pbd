@@ -18,7 +18,11 @@
         <nav class="nav-links" aria-label="Navigasi utama">
             <a href="{{ route('catalog') }}">Katalog</a>
             @if(session('staff.iduser'))
-                <a href="{{ route('staff.dashboard') }}">Pengelola</a>
+                @if(session('staff.idrole') === 4)
+                    <a href="{{ route('staff.sales') }}">Kasir</a>
+                @else
+                    <a href="{{ route('staff.dashboard') }}">Pengelola</a>
+                @endif
                 <form action="{{ route('logout') }}" method="post">
                     @csrf
                     <button class="nav-outline" type="submit">Keluar</button>

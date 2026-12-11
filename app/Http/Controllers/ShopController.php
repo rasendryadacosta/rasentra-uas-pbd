@@ -109,9 +109,9 @@ class ShopController
 
     public function order(string $token, DigitalStock $stock)
     {
-        $order = DB::selectOne('SELECT * FROM pesanan WHERE token=?', [$token]);
+        $order = DB::selectOne('SELECT * FROM vw_data_pesanan WHERE token=?', [$token]);
         $this->trade->authorize($order, session('buyer.iduser'));
-        $items = DB::select('SELECT * FROM item_pesanan WHERE idpesanan=? ORDER BY idbarang', [$order->idpesanan]);
+        $items = DB::select('SELECT * FROM vw_data_item_pesanan WHERE idpesanan=? ORDER BY idbarang', [$order->idpesanan]);
         $access = $order->status === 'lunas' ? $stock->forSale($order->idpenjualan) : [];
         foreach ($items as $item) {
             $item->akses = $access[$item->idbarang] ?? [];

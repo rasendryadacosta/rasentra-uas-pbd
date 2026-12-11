@@ -6,7 +6,7 @@
                 <option value="">Pilih barang</option>
                 @foreach($eligible as $detail)
                     <option value="{{ $detail->iddetail_penerimaan }}" data-receipt="{{ $detail->idpenerimaan }}" @selected((string) ($item['iddetail_penerimaan'] ?? '') === (string) $detail->iddetail_penerimaan)>
-                        {{ $detail->nama }} (bisa retur {{ min($detail->sisa, $detail->stok) }})
+                        {{ $detail->nama }} (bisa retur {{ $detail->sisa }})
                     </option>
                 @endforeach
             </select>
@@ -17,8 +17,9 @@
             <select name="items[{{ $index }}][idbarang]" data-item-field="idbarang" required>
                 <option value="">Pilih barang</option>
                 @foreach($products as $product)
-                    <option value="{{ $product->idbarang }}" data-base="{{ $product->harga_dasar }}" @selected((string) ($item['idbarang'] ?? '') === (string) $product->idbarang)>
-                        {{ $product->nama }}{{ $mode === 'sale' ? ' · dasar Rp' . number_format($product->harga_dasar, 0, ',', '.') . ' · stok ' . $product->stok : '' }}
+                    @php($unitPrice = $mode === 'sale' ? (($cashier ?? false) ? $product->harga_jual : $product->harga_dasar) : null)
+                    <option value="{{ $product->idbarang }}" @if($mode === 'sale') data-price="{{ $unitPrice }}" @endif @selected((string) ($item['idbarang'] ?? '') === (string) $product->idbarang)>
+                        {{ $product->nama }}@if($mode === 'sale'){{ ($cashier ?? false) ? ' · Rp' : ' · dasar Rp' }}{{ number_format($unitPrice, 0, ',', '.') }} · stok {{ $product->stok }}@endif
                     </option>
                 @endforeach
             </select>

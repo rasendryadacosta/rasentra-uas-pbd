@@ -10,7 +10,7 @@
             @continue($p->pengiriman === 'konsultasi')
             <tr><td><strong>{{ $p->nama }}</strong></td>
                 <td>{{ $p->stok }}</td><td>{{ $p->siap }}</td>
-                <td><span @class(['status','good' => min($p->stok, $p->siap)])>{{ $p->status ? min($p->stok, $p->siap) : 0 }}</span></td></tr>
+                <td><span @class(['status','good' => $p->siap_jual])>{{ $p->siap_jual }}</span></td></tr>
         @endforeach</tbody></table></div>
     </section>
 </div>

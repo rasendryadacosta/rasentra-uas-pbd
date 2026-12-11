@@ -10,13 +10,15 @@
 </div>
 <section class="panel note-layout">
     <div class="note-meta">
-        <span>Pengelola <strong>{{ $sale->username }}</strong></span>
+        <span>Dicatat oleh <strong>{{ $sale->username }}</strong></span>
         <span>Waktu <strong>{{ $sale->waktu }}</strong></span>
     </div>
     @include('staff.partials.item-detail')
     <div class="note-total">
-        <div><span>Harga dasar</span><span>Rp{{ number_format($sale->total_dasar, 0, ',', '.') }}</span></div>
-        <div><span>Margin {{ $sale->margin_aktif ? number_format($sale->margin_persen, 2, ',', '.').'%' : 'nonaktif' }}</span><span>Rp{{ number_format($sale->nilai_margin, 0, ',', '.') }}</span></div>
+        @if(session('staff.idrole') !== 4)
+            <div><span>Harga dasar</span><span>Rp{{ number_format($sale->total_dasar, 0, ',', '.') }}</span></div>
+            <div><span>Margin {{ $sale->margin_aktif ? number_format($sale->margin_persen, 2, ',', '.').'%' : 'nonaktif' }}</span><span>Rp{{ number_format($sale->nilai_margin, 0, ',', '.') }}</span></div>
+        @endif
         @if($sale->ppn)
             <div><span>PPN</span><span>Rp{{ number_format($sale->ppn, 0, ',', '.') }}</span></div>
         @endif

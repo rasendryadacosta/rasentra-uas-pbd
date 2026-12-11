@@ -16,12 +16,20 @@ class EnsureStaff
             return redirect()->guest(route('login'));
         }
 
-        // Hak pengelola harus tetap valid meskipun kepemilikan berubah selama sesi.
-        $owner = DB::selectOne('SELECT u.iduser FROM user u JOIN toko t ON t.iduser = u.iduser
-            WHERE u.iduser = ? AND u.idrole = 1 AND t.idtoko = 1', [$id]);
-        if (! $owner) {
+        // Hak akses selalu berasal dari database, termasuk untuk sesi lama.
+        $account = DB::selectOne('SELECT idrole, username FROM vw_akun_panel WHERE iduser = ?', [$id]);
+        if (! $account || ! in_array((int) $account->idrole, [1, 4], true)) {
             $request->session()->forget('staff');
             abort(403);
+        }
+
+        $role = (int) $account->idrole;
+        $request->session()->put('staff.idrole', $role);
+        $request->session()->put('staff.username', $account->username);
+
+        if ($role === 4) {
+            // Rute baru hanya dapat dipakai pengelola kecuali disertakan secara eksplisit.
+            abort_unless($request->routeIs('staff.sales', 'staff.sales.store', 'staff.sales.show'), 403);
         }
 
         // ID toko ditentukan di server. Jangan salin input akses digital ke sesi validasi.

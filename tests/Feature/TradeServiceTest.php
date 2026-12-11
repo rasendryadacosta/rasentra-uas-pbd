@@ -205,6 +205,78 @@ class TradeServiceTest extends TestCase
         $this->assertSame($before, $this->snapshot());
     }
 
+    public function test_kasir_hanya_mencatat_penjualan_sendiri_dengan_margin_bawaan(): void
+    {
+        $this->post('/login', ['username' => 'kasir', 'password' => 'KasirDemo2026!'])
+            ->assertRedirect(route('staff.sales'))->assertSessionHas('staff.idrole', 4);
+        $cashier = (int) session('staff.iduser');
+        $this->get('/petugas/penjualan')->assertOk()->assertDontSee('Margin bawaan')->assertDontSee('Pengadaan');
+        foreach (['', '/barang', '/pengadaan', '/penerimaan', '/retur', '/akses', '/pesanan', '/kartu-stok'] as $path) {
+            $this->get('/petugas'.$path)->assertForbidden();
+        }
+        $this->post('/petugas/margin', ['margin_persen' => '0'])->assertForbidden();
+        $this->patch('/petugas/barang/'.$this->ai, ['harga' => 1])->assertForbidden();
+
+        $items = [['idbarang' => $this->ai, 'jumlah' => 1]];
+        $other = $this->trade->manual(1, $items, true, '5.00');
+        $this->get('/petugas/penjualan/'.$other)->assertNotFound();
+        $before = $this->snapshot();
+        $this->post('/petugas/penjualan', ['items' => $items, 'margin_aktif' => 0, 'total' => 1])
+            ->assertSessionHasErrors(['margin_aktif', 'total']);
+        $this->invalid(fn () => $this->trade->manual($cashier, $items, false, '0'));
+        $this->assertSame($before, $this->snapshot());
+
+        $response = $this->post('/petugas/penjualan', ['items' => $items])->assertRedirect()->assertSessionHasNoErrors();
+        $id = (int) basename($response->headers->get('Location'));
+        $sale = $this->sale($id);
+        $this->assertSame([$cashier, 99000, 9000], [$sale->iduser, $sale->total_nilai, $sale->nilai_margin]);
+        $this->assertSame(array_map(fn ($count) => $count + 1, $before), $this->snapshot());
+        $row = DB::selectOne("SELECT keluar, stock FROM kartu_stok
+            WHERE jenis_transaksi='J' AND idtransaksi=? AND idbarang=?", [$id, $this->ai]);
+        $this->assertSame([1, 1], [$row->keluar, $row->stock]);
+        $this->get('/petugas/penjualan/'.$id)->assertOk()->assertSee('99.000')->assertDontSee('Harga dasar');
+    }
+
+    public function test_master_barang_mengubah_harga_saja_dan_menolak_kolom_titipan(): void
+    {
+        $this->withSession(['staff' => ['iduser' => 1]]);
+        $url = '/petugas/barang/'.$this->ai;
+        $read = fn () => (array) DB::selectOne('SELECT * FROM barang WHERE idbarang=?', [$this->ai]);
+        $before = $read();
+        $this->patch($url, ['harga' => 1, 'nama' => 'Ganti tanpa izin'])->assertSessionHasErrors('nama');
+        $this->assertSame($before, $read());
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $this->patch($url, ['harga' => 85000])->assertSessionHasNoErrors()->assertRedirect();
+            $this->patch($url, ['harga' => 85000])->assertSessionHasNoErrors()->assertRedirect();
+            $writes = array_values(array_filter(array_column(DB::getQueryLog(), 'query'),
+                fn ($sql) => preg_match('/^(UPDATE|INSERT|DELETE)\b/i', $sql)));
+            $this->assertSame(['UPDATE vw_data_barang SET harga = ? WHERE idbarang = ? AND idtoko = 1'], $writes);
+        } finally {
+            DB::disableQueryLog();
+        }
+        $this->assertSame(array_replace($before, ['harga' => 85000]), $read());
+        $this->put($url, ['status' => 0])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(array_replace($before, ['harga' => 85000, 'status' => 0]), $read());
+    }
+
+    public function test_hanya_trigger_menulis_kartu_stok_dan_memanggil_fungsi_bisnis(): void
+    {
+        $triggers = DB::select("SELECT TRIGGER_NAME AS nama FROM information_schema.TRIGGERS
+            WHERE TRIGGER_SCHEMA = DATABASE() AND ACTION_STATEMENT LIKE '%INSERT INTO kartu_stok%'
+            ORDER BY TRIGGER_NAME");
+        $this->assertSame(['trg_penerimaan_disahkan', 'trg_stok_penjualan', 'trg_stok_retur'],
+            array_column($triggers, 'nama'));
+        $this->assertSame([], DB::select("SELECT ROUTINE_NAME FROM information_schema.ROUTINES
+            WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_TYPE = 'PROCEDURE'
+            AND (ROUTINE_DEFINITION LIKE '%INSERT INTO kartu_stok%'
+              OR ROUTINE_DEFINITION REGEXP 'fn_(harga_jual|subtotal_barang)[(]')"));
+        $this->assertSame([], DB::select("SELECT TABLE_NAME FROM information_schema.VIEWS
+            WHERE TABLE_SCHEMA = DATABASE() AND VIEW_DEFINITION REGEXP 'fn_(harga_jual|subtotal_barang)'"));
+    }
+
     private function policy(bool $enabled, string $rate): void
     {
         DB::insert('INSERT INTO margin_penjualan (persen, status, iduser) VALUES (?, ?, 1)',

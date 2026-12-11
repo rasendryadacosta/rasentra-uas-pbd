@@ -37,6 +37,8 @@
                         <form method="post" action="{{ route('buyer.logout') }}">@csrf<button>Keluar</button></form>
                     </div>
                 </details>
+            @elseif(session('staff.idrole') === 4)
+                <a href="{{ route('staff.sales') }}" class="btn small">Kasir</a>
             @elseif(session('staff.iduser'))
                 <a href="{{ route('staff.dashboard') }}" class="btn small">Panel pengelola</a>
             @else
@@ -61,7 +63,7 @@
         <a class="brand" href="{{ route('catalog') }}"><img src="{{ asset('store/r.svg') }}" width="25" height="25" alt="">Rasentra</a>
         <a href="{{ route('catalog') }}#katalog">Katalog</a>
         <a href="{{ session('buyer.username') ? route('buyer.history') : route('buyer.login') }}">Riwayat pembelian</a>
-        <a href="{{ route('login') }}">Pengelola</a>
+        <a href="{{ route('login') }}">Panel toko</a>
     </div>
 </footer>
 @stack('scripts')

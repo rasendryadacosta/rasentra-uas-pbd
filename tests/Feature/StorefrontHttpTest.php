@@ -14,7 +14,7 @@ class StorefrontHttpTest extends TestCase
             FROM toko t JOIN user u ON t.iduser=u.iduser');
         $this->assertCount(1, $shops);
         $this->assertSame([1, 'Rasentra', 1, 'petugas', 1], array_values((array) $shops[0]));
-        $this->assertSame([1, 3], array_column(DB::select('SELECT idrole FROM role ORDER BY idrole'), 'idrole'));
+        $this->assertSame([1, 3, 4], array_column(DB::select('SELECT idrole FROM role ORDER BY idrole'), 'idrole'));
         $this->assertNull(DB::selectOne('SELECT iduser FROM user WHERE idrole=2 LIMIT 1'));
         $this->assertSame(1, DB::selectOne('SELECT COUNT(*) AS n FROM user WHERE idrole=1')->n);
         $this->assertNull(DB::selectOne('SELECT idbarang FROM barang WHERE idtoko<>1 OR idtoko IS NULL LIMIT 1'));
@@ -37,7 +37,7 @@ class StorefrontHttpTest extends TestCase
         }
     }
 
-    public function test_login_pengelola_hanya_untuk_pemilik_dan_membersihkan_sesi_penjual_lama(): void
+    public function test_login_pemilik_membersihkan_sesi_penjual_lama(): void
     {
         $password = 'RasentraDemo2026!';
         foreach (['studio', 'ruang'] as $formerSeller) {
@@ -83,7 +83,7 @@ class StorefrontHttpTest extends TestCase
         $this->get('/petugas')->assertRedirect(route('login'));
         $this->patch('/petugas/toko', ['whatsapp' => '6281234567890'])->assertRedirect(route('login'));
 
-        $this->withSession(['staff' => ['iduser' => 2, 'username' => 'studio']]);
+        $this->withSession(['staff' => ['iduser' => 2147483600, 'username' => 'studio']]);
         $this->get('/petugas/barang')->assertForbidden();
     }
 

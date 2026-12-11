@@ -1,5 +1,6 @@
 @extends('layouts.panel')
 @section('body')
+@if(session('staff.idrole') !== 4)
 <nav class="staff-nav" aria-label="Menu pengelola">
     <div class="wrap staff-links">
         @foreach([
@@ -18,6 +19,7 @@
         @endforeach
     </div>
 </nav>
+@endif
 <main class="staff-main"><div class="wrap">
     @include('partials.feedback')
     @yield('content')
