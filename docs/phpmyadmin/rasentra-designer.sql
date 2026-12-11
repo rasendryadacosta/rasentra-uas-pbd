@@ -7,11 +7,15 @@ USE phpmyadmin;
 START TRANSACTION;
 SET @rasentra_db = 'rasentra-uas-pbd';
 
+-- Setiap blok mencari halaman berdasarkan nama database dan judul diagram.
+-- Jika belum ada, buat halaman lalu pakai nomor halamannya untuk semua koordinat.
 SET @judul = 'rasentra-uas-pbd';
 INSERT INTO pma__pdf_pages (db_name, page_descr)
 SELECT @rasentra_db, @judul FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM pma__pdf_pages WHERE db_name=@rasentra_db AND page_descr=@judul);
 SET @halaman = (SELECT MIN(page_nr) FROM pma__pdf_pages WHERE db_name=@rasentra_db AND page_descr=@judul);
+-- Kolom x dan y mengatur posisi objek pada kanvas. Jika posisi sudah tersimpan,
+-- ON DUPLICATE KEY UPDATE memindahkan objek yang sama ke koordinat di bawah.
 INSERT INTO pma__table_coords (db_name, table_name, pdf_page_number, x, y) VALUES
     (@rasentra_db, 'role', @halaman, 770, 45),
     (@rasentra_db, 'user', @halaman, 770, 245),

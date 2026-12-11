@@ -4,13 +4,17 @@ CREATE DATABASE IF NOT EXISTS `rasentra-uas-pbd`
     CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE `rasentra-uas-pbd`;
 
--- Kita buat role lebih dulu karena akun petugas perlu merujuk ke peran yang sudah ada.
+-- InnoDB menjaga relasi lewat foreign key dan mendukung pembatalan transaksi (ROLLBACK).
+-- Kita buat tabel induk lebih dulu. Misalnya, setiap user.idrole harus merujuk
+-- ke satu role yang ada, sedangkan satu role bisa dipakai oleh banyak akun.
 CREATE TABLE role (
     idrole INT AUTO_INCREMENT PRIMARY KEY,
     nama_role VARCHAR(100) NOT NULL,
     UNIQUE KEY uk_role_nama (nama_role)
 ) ENGINE=InnoDB;
 
+-- iduser menunjukkan siapa yang melakukan transaksi. idrole menentukan haknya
+-- di aplikasi. Kode 1 untuk pengelola, 3 untuk pembeli, dan 4 untuk kasir.
 CREATE TABLE user (
     iduser INT AUTO_INCREMENT PRIMARY KEY,
     username VARCHAR(45) NOT NULL,
@@ -25,7 +29,7 @@ CREATE TABLE user (
     CONSTRAINT fk_user_role FOREIGN KEY (idrole) REFERENCES role (idrole)
 ) ENGINE=InnoDB;
 
--- Satuan dipakai ulang oleh banyak barang; jumlah stok tiap barang dibaca dari kartu stok.
+-- Banyak barang dapat memakai satuan yang sama, misalnya Paket atau Lisensi.
 CREATE TABLE satuan (
     idsatuan INT AUTO_INCREMENT PRIMARY KEY,
     nama_satuan VARCHAR(45) NOT NULL,
@@ -34,7 +38,8 @@ CREATE TABLE satuan (
     CONSTRAINT ck_satuan_status CHECK (status IN (0, 1))
 ) ENGINE=InnoDB;
 
--- Satu profil Rasentra. Vendor tetap dipakai sebagai pemasok saat pengadaan.
+-- CHECK membatasi idtoko ke angka 1. Karena idtoko juga primary key,
+-- baris toko kedua akan ditolak meskipun namanya berbeda.
 CREATE TABLE toko (
     idtoko INT NOT NULL DEFAULT 1 PRIMARY KEY,
     CONSTRAINT ck_toko_tunggal CHECK (idtoko=1),
@@ -46,7 +51,9 @@ CREATE TABLE toko (
     CONSTRAINT fk_toko_user FOREIGN KEY (iduser) REFERENCES user (iduser)
 ) ENGINE=InnoDB;
 
--- Nama produk unik di katalog Rasentra.
+-- Harga di master barang adalah harga dasar per unit. Perubahan harga cukup
+-- memperbarui kolom harga pada ID yang sama agar relasi ke transaksi tetap utuh.
+-- Status 0 menyembunyikan produk dari katalog tanpa menghapus riwayatnya.
 CREATE TABLE barang (
     idbarang INT AUTO_INCREMENT PRIMARY KEY,
     jenis CHAR(1) NOT NULL,
@@ -66,6 +73,8 @@ CREATE TABLE barang (
     CONSTRAINT ck_barang_harga CHECK (harga >= 0)
 ) ENGINE=InnoDB;
 
+-- Vendor adalah pemasok yang dipilih pada pengadaan. Data pemasok tidak
+-- memberi hak masuk ke panel Rasentra. Hanya vendor aktif (A) yang bisa dipilih.
 CREATE TABLE vendor (
     idvendor INT AUTO_INCREMENT PRIMARY KEY,
     nama_vendor VARCHAR(100) NOT NULL,
@@ -75,7 +84,9 @@ CREATE TABLE vendor (
     CONSTRAINT ck_vendor_status CHECK (status IN ('A', 'N'))
 ) ENGINE=InnoDB;
 
--- Pas harga dihitung, konfigurasi margin bisa dilacak ke petugas yang menetapkannya.
+-- Setiap perubahan tarif menambah baris baru. Katalog memakai ID terbesar,
+-- termasuk saat statusnya 0 sehingga harga jual kembali ke harga dasar.
+-- iduser menyimpan siapa yang menetapkan kebijakan tersebut.
 CREATE TABLE margin_penjualan (
     idmargin_penjualan INT AUTO_INCREMENT PRIMARY KEY,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -89,7 +100,9 @@ CREATE TABLE margin_penjualan (
     CONSTRAINT ck_margin_persen CHECK (persen BETWEEN 0 AND 100)
 ) ENGINE=InnoDB;
 
--- Kita pisahkan pesanan dari rinciannya supaya satu vendor bisa memasok beberapa produk dalam satu dokumen.
+-- Satu pengadaan menyimpan pemasok, petugas, dan total untuk seluruh dokumen.
+-- sp_simpan_pengadaan membuatnya berstatus P, lalu memakai ID yang baru
+-- terbentuk untuk menyimpan setiap produk ke detail_pengadaan.
 CREATE TABLE pengadaan (
     idpengadaan BIGINT AUTO_INCREMENT PRIMARY KEY,
     timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -105,6 +118,8 @@ CREATE TABLE pengadaan (
     CONSTRAINT ck_pengadaan_nilai CHECK (subtotal_nilai >= 0 AND ppn >= 0 AND total_nilai >= 0)
 ) ENGINE=InnoDB;
 
+-- Harga satuan di sini adalah harga beli dari vendor. Trigger menghitung
+-- sub_total tiap baris agar prosedur dapat menjumlahkannya ke dokumen induk.
 CREATE TABLE detail_pengadaan (
     iddetail_pengadaan BIGINT AUTO_INCREMENT PRIMARY KEY,
     harga_satuan INT NOT NULL,
@@ -120,7 +135,8 @@ CREATE TABLE detail_pengadaan (
     CONSTRAINT ck_detail_pengadaan_nilai CHECK (jumlah > 0 AND harga_satuan >= 0 AND sub_total >= 0)
 ) ENGINE=InnoDB;
 
--- Penerimaan merujuk langsung ke pengadaan; status D adalah draft dan S adalah sah.
+-- Draf penerimaan (D) belum menambah stok. Saat disahkan (S), trigger
+-- memeriksa rincian dan mencatat barang masuk pada kartu stok.
 CREATE TABLE penerimaan (
     idpenerimaan BIGINT AUTO_INCREMENT PRIMARY KEY,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -134,6 +150,8 @@ CREATE TABLE penerimaan (
     CONSTRAINT ck_penerimaan_status CHECK (status IN ('D', 'S'))
 ) ENGINE=InnoDB;
 
+-- Pas penerimaan disahkan, trigger mencocokkan barang dan jumlah terima
+-- dengan detail pengadaan. Baris penerimaan ini juga menjadi acuan retur.
 CREATE TABLE detail_penerimaan (
     iddetail_penerimaan BIGINT AUTO_INCREMENT PRIMARY KEY,
     idpenerimaan BIGINT NOT NULL,
@@ -148,7 +166,10 @@ CREATE TABLE detail_penerimaan (
         CHECK (jumlah_terima > 0 AND harga_satuan_terima >= 0 AND sub_total_terima >= 0)
 ) ENGINE=InnoDB;
 
--- Kita simpan margin pada nota dan harga transaksi pada detail agar riwayat bisa diperiksa.
+-- iduser mencatat petugas yang membuat nota. Untuk pembelian web, identitas
+-- pembeli terdaftar disimpan terpisah di pesanan.idpembeli pada skrip 05.
+-- idmargin_penjualan merujuk kebijakan awal. margin_aktif dan margin_persen
+-- merekam pilihan yang benar-benar dipakai untuk nota ini.
 CREATE TABLE penjualan (
     idpenjualan INT AUTO_INCREMENT PRIMARY KEY,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -161,6 +182,8 @@ CREATE TABLE penjualan (
     margin_persen DECIMAL(5,2) NOT NULL,
     nilai_margin INT NOT NULL DEFAULT 0,
     total_dasar INT NOT NULL DEFAULT 0,
+    -- Jika margin mati, tambahan wajib nol. Contoh dengan margin aktif 10%
+    -- dan PPN nol, total dasar Rp90.000 ditambah Rp9.000 menghasilkan Rp99.000.
     CONSTRAINT ck_penjualan_margin CHECK (margin_aktif IN (0,1)
         AND margin_persen BETWEEN 0 AND 100 AND nilai_margin >= 0 AND total_dasar >= 0
         AND (margin_aktif = 1 OR nilai_margin = 0)
@@ -170,6 +193,8 @@ CREATE TABLE penjualan (
     CONSTRAINT ck_penjualan_nilai CHECK (subtotal_nilai >= 0 AND ppn >= 0 AND total_nilai >= 0)
 ) ENGINE=InnoDB;
 
+-- Satu nota bisa memuat beberapa produk. Nama dan harga saat transaksi ikut
+-- disimpan agar struk lama tetap sama walau master barang kemudian berubah.
 CREATE TABLE detail_penjualan (
     iddetail_penjualan BIGINT AUTO_INCREMENT PRIMARY KEY,
     harga_satuan INT NOT NULL,
@@ -190,7 +215,8 @@ CREATE TABLE detail_penjualan (
     CONSTRAINT ck_detail_penjualan_nilai CHECK (jumlah > 0 AND harga_satuan >= 0 AND subtotal >= 0)
 ) ENGINE=InnoDB;
 
--- Retur vendor harus punya penerimaan asal dan detail barang yang memang pernah diterima.
+-- Retur ke vendor mengurangi persediaan. Induk retur merujuk satu penerimaan,
+-- sedangkan tiap rincian menunjuk barang yang diterima pada dokumen tersebut.
 CREATE TABLE retur (
     idretur BIGINT AUTO_INCREMENT PRIMARY KEY,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -200,6 +226,8 @@ CREATE TABLE retur (
     CONSTRAINT fk_retur_user FOREIGN KEY (iduser) REFERENCES user (iduser)
 ) ENGINE=InnoDB;
 
+-- Kombinasi unik mencegah satu baris penerimaan ditulis dua kali dalam retur
+-- yang sama. Prosedur memeriksa jumlah kumulatif jika ada retur sebelumnya.
 CREATE TABLE detail_retur (
     iddetail_retur INT AUTO_INCREMENT PRIMARY KEY,
     jumlah INT NOT NULL,
@@ -214,7 +242,10 @@ CREATE TABLE detail_retur (
     CONSTRAINT ck_detail_retur_alasan CHECK (CHAR_LENGTH(TRIM(alasan)) > 0)
 ) ENGINE=InnoDB;
 
--- Kita catat mutasi per barang agar View bisa membaca saldo dari ID kartu stok terbaru.
+-- Satu baris mencatat satu mutasi. Trigger menghitung stock sebagai saldo
+-- sebelumnya ditambah masuk dan dikurangi keluar. Saldo awal barang baru nol.
+-- Untuk membaca saldo saat ini, ambil baris dengan idkartu_stok terbesar
+-- per barang. Menjumlahkan kolom stock akan menghitung saldo lama berulang kali.
 CREATE TABLE kartu_stok (
     idkartu_stok BIGINT AUTO_INCREMENT PRIMARY KEY,
     jenis_transaksi CHAR(1) NOT NULL,
@@ -222,7 +253,8 @@ CREATE TABLE kartu_stok (
     keluar INT NOT NULL DEFAULT 0,
     stock INT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- ID bisa berasal dari tiga tabel. Jenis M, J, atau R menentukan tabel yang harus dirujuk.
+    -- Baca idtransaksi bersama jenis_transaksi. M merujuk idpenerimaan,
+    -- J merujuk idpenjualan, dan R merujuk idretur.
     idtransaksi INT NOT NULL,
     idbarang INT NOT NULL,
     -- Pas dokumen diproses ulang, indeks unik mencegah mutasi ganda untuk barang yang sama.

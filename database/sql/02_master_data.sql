@@ -1,10 +1,15 @@
--- Hanya master fiktif. Stok demo masuk melalui pengadaan dan penerimaan di skrip 04.
+-- Skrip ini mengisi data master fiktif dalam satu transaksi. Urutannya
+-- mengikuti foreign key, misalnya role harus tersedia sebelum user dibuat.
+-- Stok pembuka baru dicatat saat penerimaan disahkan di skrip 04.
 USE `rasentra-uas-pbd`;
 START TRANSACTION;
 
 INSERT INTO role (idrole, nama_role) VALUES (1, 'Pengelola'), (3, 'Pembeli'), (4, 'Kasir');
 
--- Akun demo lokal memakai hash BCrypt. Ganti kredensial sebelum dipakai di luar latihan.
+-- Dua akun latihan memakai hash BCrypt. Pengelola mengurus toko, sedangkan
+-- kasir hanya mencatat penjualan dan membuka nota miliknya. Pembeli dapat
+-- mendaftarkan akun sendiri untuk menyimpan riwayat pembelian.
+-- Ganti kredensial demo sebelum menggunakan aplikasi di luar latihan.
 SET @demo_hash = '$2y$12$3WZbZv9y01KjsrSvPn1sGO2sU2zq6Bo5Fbm8pjgnxi4u01OTV/srG';
 INSERT INTO user (iduser, username, password, idrole, email) VALUES
     (1, 'petugas', @demo_hash, 1, 'petugas@rasentra.example');
@@ -22,9 +27,13 @@ INSERT INTO vendor (idvendor, nama_vendor, badan_hukum, status) VALUES
     (1, 'PT Akses Digital Nusantara', 'P', 'A'),
     (2, 'CV Sarana Teknologi', 'C', 'A');
 
--- Nilai terbaru menentukan harga katalog. Penjualan menyimpan salinan keputusan per nota.
+-- Margin bawaan aktif 10% dari harga dasar. Untuk produk pertama, Rp90.000
+-- menjadi Rp99.000. Jika dinonaktifkan, produk yang sama dijual Rp90.000.
 INSERT INTO margin_penjualan (idmargin_penjualan, persen, status, iduser) VALUES (1, 10.00, 1, 1);
 
+-- jenis menentukan kategori di katalog. pengiriman menentukan langkah pembeli.
+-- Akun, tautan, dan kode tersedia lewat struk setelah pembayaran. Room Zoom
+-- perlu penjadwalan, jadi pembeli diarahkan ke konsultasi WhatsApp.
 INSERT INTO barang (idbarang, jenis, nama, idsatuan, status, harga, idtoko, pengiriman, deskripsi) VALUES
     (1, 'A', 'Langganan AI 30 Hari', 1, 1, 90000, 1, 'akun',
         'Akses personal selama 30 hari untuk menyusun ide, meringkas bacaan, dan meninjau tulisan. Data akun tersedia di struk setelah pembayaran.'),

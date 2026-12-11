@@ -1,7 +1,20 @@
+-- 03 | Harga, persediaan, dan transaksi Rasentra
+-- Cara menelusuri satu penjualan di file ini
+-- 1. Cari sp_catat_penjualan untuk melihat pembuatan nota dan detailnya.
+-- 2. Saat detail masuk, trg_hitung_detail_penjualan menentukan harga dan subtotal.
+-- 3. Setelah detail tersimpan, trg_stok_penjualan mencatat saldo baru.
+-- 4. sp_alokasi_akses di 06_web.sql memasangkan akses digital dengan detail nota.
+
+-- Contoh satu barang dalam kartu stok
+-- Diterima 2 unit (M) → terjual 1 (J) → dikembalikan ke pemasok 1 (R).
+-- Jika saldo awal nol, urutan saldo setelah tiap mutasi adalah 2, 1, lalu 0.
 USE `rasentra-uas-pbd`;
 
+-- DELIMITER mengubah tanda akhir perintah di klien MySQL menjadi $$.
+-- Dengan begitu, titik koma di dalam BEGIN dan END tetap menjadi bagian dari prosedur atau trigger.
 DELIMITER $$
 
+-- Lepas definisi lama agar skrip bisa dimuat ulang. Tabel transaksi dan isinya tetap ada.
 DROP PROCEDURE IF EXISTS sp_simpan_retur$$
 DROP PROCEDURE IF EXISTS sp_simpan_penjualan$$
 DROP PROCEDURE IF EXISTS sp_catat_penjualan$$
@@ -24,15 +37,20 @@ DROP VIEW IF EXISTS vw_katalog_barang$$
 DROP FUNCTION IF EXISTS fn_subtotal_barang$$
 DROP FUNCTION IF EXISTS fn_harga_jual$$
 
--- Kita pakai BIGINT saat menghitung nilai, lalu periksa batas kolom INT
--- sebelum menyimpan subtotal atau total nota.
+-- 1. Fungsi untuk menghitung nilai uang
+-- Trigger memanggil kedua fungsi di bawah. Laravel membaca view atau memanggil prosedur.
+-- DETERMINISTIC berarti masukan yang sama memberi hasil yang sama. NO SQL berarti
+-- fungsi ini cukup memakai parameternya tanpa membaca atau menulis tabel.
+-- Perkalian memakai BIGINT agar trigger bisa memeriksa batas INT sebelum menyimpan hasil.
 CREATE FUNCTION fn_subtotal_barang(p_harga_satuan INT, p_jumlah INT)
 RETURNS BIGINT
 DETERMINISTIC
 NO SQL
 RETURN CAST(p_harga_satuan AS SIGNED) * p_jumlah$$
 
--- Satu aturan untuk katalog maupun nota. Bulatkan sekali per unit, baru kalikan jumlah.
+-- Harga dasar Rp90.000 menjadi Rp99.000 jika tambahan 10% aktif, atau tetap Rp90.000 jika mati.
+-- Pembulatan dilakukan per unit. Dengan tambahan 10%, dua unit seharga Rp44.545
+-- menghasilkan 2 × Rp49.000 = Rp98.000 setelah harga satuannya dibulatkan.
 CREATE FUNCTION fn_harga_jual(p_dasar INT, p_aktif TINYINT, p_persen DECIMAL(5,2))
 RETURNS BIGINT
 DETERMINISTIC
@@ -40,20 +58,23 @@ NO SQL
 BEGIN
     IF p_dasar IS NULL OR p_dasar < 0 OR p_aktif IS NULL OR p_aktif NOT IN (0, 1)
         OR p_persen IS NULL OR p_persen NOT BETWEEN 0 AND 100 THEN
+        -- SIGNAL menghentikan operasi dan mengirim alasan penolakan ke pemanggil.
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Harga dasar, status atau persentase margin tidak valid.';
     END IF;
     RETURN IF(p_aktif = 1, ROUND(p_dasar * (100 + p_persen) / 100, 0), p_dasar);
 END$$
 
--- Kita tambahkan kebijakan baru untuk setiap perubahan agar jejak pengaturan tetap utuh.
+-- 2. Riwayat margin dan harga di katalog
+-- Setiap perubahan tarif menambah satu baris. Dua trigger ini menolak perubahan
+-- dan penghapusan kebijakan lama agar referensi pada nota tetap bisa ditelusuri.
 CREATE TRIGGER trg_margin_tolak_ubah BEFORE UPDATE ON margin_penjualan
 FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Tambahkan pengaturan margin baru untuk mengubah kebijakan.'$$
 
 CREATE TRIGGER trg_margin_tolak_hapus BEFORE DELETE ON margin_penjualan
 FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Riwayat margin tidak dapat dihapus.'$$
 
--- Ambil konfigurasi paling baru, termasuk ketika margin dinonaktifkan.
--- LEFT JOIN kartu stok menjaga produk baru tetap terlihat dengan stok nol.
+-- View menampilkan harga katalog dari kebijakan terbaru, termasuk saat statusnya 0.
+-- Rumus pembulatannya sama dengan fungsi harga yang digunakan trigger pada nota.
 CREATE VIEW vw_katalog_barang AS
 SELECT b.idbarang, b.nama, b.jenis, b.deskripsi, b.pengiriman,
        t.idtoko, t.nama AS nama_toko, t.whatsapp,
@@ -72,13 +93,19 @@ JOIN satuan s ON s.idsatuan = b.idsatuan
 JOIN margin_penjualan m ON m.idmargin_penjualan = (
     SELECT idmargin_penjualan FROM margin_penjualan ORDER BY idmargin_penjualan DESC LIMIT 1
 )
+-- Kolom stock sudah berisi saldo setelah suatu mutasi. Menjumlahkan seluruh stock
+-- akan menghitung unit lama berulang kali. Ambil satu baris terakhir per barang.
+-- LEFT JOIN dan COALESCE membuat produk tanpa riwayat tetap tampil dengan saldo 0.
 LEFT JOIN kartu_stok k ON k.idkartu_stok = (
     SELECT idkartu_stok FROM kartu_stok
     WHERE idbarang = b.idbarang ORDER BY idkartu_stok DESC LIMIT 1
 )
 WHERE b.status = 1 AND s.status = 1$$
 
--- Nilai per baris dihitung saat data masuk. Prosedur mengakumulasi detail tersimpan.
+-- 3. Pengadaan dan penerimaan
+-- Pengadaan adalah pesanan ke pemasok. Stok baru bertambah saat penerimaan disahkan.
+-- BEFORE INSERT bisa mengisi NEW, yaitu baris yang akan disimpan. Dua unit dengan
+-- harga beli Rp7.000 menghasilkan sub_total Rp14.000 pada detail pengadaan.
 CREATE TRIGGER trg_hitung_detail_pengadaan
 BEFORE INSERT ON detail_pengadaan
 FOR EACH ROW
@@ -91,7 +118,7 @@ BEGIN
     SET NEW.sub_total = nilai;
 END$$
 
--- Kita wajib mulai dari draft supaya setiap stok masuk melewati trigger pengesahan.
+-- Penerimaan harus dimulai sebagai draf (D). Hanya perubahan D ke S yang menambah stok.
 CREATE TRIGGER trg_penerimaan_mulai_draft
 BEFORE INSERT ON penerimaan
 FOR EACH ROW
@@ -101,8 +128,8 @@ BEGIN
     END IF;
 END$$
 
--- Kunci nota induk pas detail disentuh. Kalau petugas lain sedang
--- mengesahkan nota, perubahan detail menunggu lalu membaca status terbaru.
+-- Kunci penerimaan induk selama detail ditambahkan. Bila pengesahan terjadi lebih dulu,
+-- FOR UPDATE menunggu transaksi tersebut selesai lalu membaca status yang terakhir.
 CREATE TRIGGER trg_detail_penerimaan_tambah
 BEFORE INSERT ON detail_penerimaan
 FOR EACH ROW
@@ -120,6 +147,8 @@ BEGIN
     SET NEW.sub_total_terima = nilai;
 END$$
 
+-- OLD menyimpan nilai sebelum perubahan dan NEW berisi nilai yang diajukan.
+-- Jumlah atau harga boleh dikoreksi dalam draf yang sama. Subtotal ikut dihitung ulang.
 CREATE TRIGGER trg_detail_penerimaan_ubah
 BEFORE UPDATE ON detail_penerimaan
 FOR EACH ROW
@@ -137,6 +166,7 @@ BEGIN
     SET NEW.sub_total_terima = nilai;
 END$$
 
+-- Pada DELETE hanya ada OLD. ID induk diambil dari baris yang hendak dihapus.
 CREATE TRIGGER trg_detail_penerimaan_hapus
 BEFORE DELETE ON detail_penerimaan
 FOR EACH ROW
@@ -148,6 +178,9 @@ BEGIN
     END IF;
 END$$
 
+-- Mutasi M untuk barang masuk
+-- AFTER UPDATE dijalankan untuk setiap baris penerimaan yang diperbarui.
+-- Jika validasi gagal, pengesahan dan mutasi di dalam transaksi ikut dibatalkan.
 CREATE TRIGGER trg_penerimaan_disahkan
 AFTER UPDATE ON penerimaan
 FOR EACH ROW
@@ -157,6 +190,8 @@ BEGIN
     DECLARE jumlah_terima INT;
     DECLARE saldo_awal INT;
     DECLARE barang_terkunci INT;
+    -- Satu penerimaan bisa memuat beberapa produk. CURSOR membaca satu detail per FETCH.
+    -- Ketika baris habis, handler NOT FOUND menandai selesai agar perulangan berhenti.
     DECLARE detail CURSOR FOR
         SELECT d.barang_idbarang, d.jumlah_terima FROM detail_penerimaan d
         WHERE d.idpenerimaan = NEW.idpenerimaan
@@ -171,10 +206,13 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penerimaan yang sudah sah tidak bisa diubah.';
     END IF;
 
+    -- Memeriksa kedua status mencegah pencatatan ulang saat dokumen sudah sah.
     IF OLD.status = 'D' AND NEW.status = 'S' THEN
         IF NEW.idpenerimaan > 2147483647 THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ID penerimaan melebihi kapasitas referensi kartu stok.';
         END IF;
+        -- Penerimaan di Rasentra harus lengkap. Periksa dua arah agar barang yang kurang,
+        -- jumlah yang berubah, dan barang tambahan di luar pengadaan semuanya terdeteksi.
         IF NOT EXISTS (
             SELECT 1 FROM pengadaan p WHERE p.idpengadaan = NEW.idpengadaan AND p.status = 'P'
         ) OR NOT EXISTS (
@@ -191,8 +229,8 @@ BEGIN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penerimaan harus memuat semua barang dan jumlah yang dipesan.';
         END IF;
 
-        -- Kita kunci barang dalam urutan ID yang sama dengan penjualan dan
-        -- retur supaya saldo dibaca serta ditulis satu transaksi pada satu waktu.
+        -- Kunci barang sesuai urutan ID yang juga dipakai pada penjualan dan retur.
+        -- Urutan yang seragam mengurangi risiko dua transaksi saling menunggu kunci.
         OPEN detail;
         stok_masuk: LOOP
             FETCH detail INTO barang_id, jumlah_terima;
@@ -208,7 +246,7 @@ BEGIN
             IF CAST(saldo_awal AS SIGNED) + jumlah_terima > 2147483647 THEN
                 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Jumlah penerimaan melebihi kapasitas saldo barang.';
             END IF;
-            -- Jenis M membuat idtransaksi dibaca sebagai idpenerimaan.
+            -- Simpan saldo baru pada baris terpisah. Untuk M, idtransaksi menunjuk ke idpenerimaan.
             INSERT INTO kartu_stok (jenis_transaksi, masuk, keluar, stock, idtransaksi, idbarang)
             VALUES ('M', jumlah_terima, 0, saldo_awal + jumlah_terima, NEW.idpenerimaan, barang_id);
         END LOOP;
@@ -217,7 +255,9 @@ BEGIN
     END IF;
 END$$
 
--- Gunakan tarif yang sudah disimpan pada nota, termasuk jika nilainya dinonaktifkan.
+-- 4. Penjualan dan retur ke pemasok
+-- Satu INSERT detail penjualan memicu dua langkah. BEFORE INSERT menetapkan
+-- nilai uang menggunakan tarif pada nota. AFTER INSERT mencatat unit yang keluar.
 CREATE TRIGGER trg_hitung_detail_penjualan
 BEFORE INSERT ON detail_penjualan
 FOR EACH ROW
@@ -226,6 +266,7 @@ BEGIN
     DECLARE persen_nota DECIMAL(5,2);
     DECLARE harga BIGINT;
     DECLARE nilai BIGINT;
+    -- FOR SHARE menjaga tarif pada nota tetap sama selama detail ini diproses.
     SELECT p.margin_aktif, p.margin_persen INTO aktif, persen_nota
     FROM penjualan p WHERE p.idpenjualan = NEW.penjualan_idpenjualan FOR SHARE;
     SET harga = fn_harga_jual(NEW.harga_dasar, aktif, persen_nota);
@@ -236,31 +277,40 @@ BEGIN
     IF nilai > 2147483647 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Subtotal penjualan melebihi kapasitas nilai.';
     END IF;
+    -- Nilai 0 yang dikirim prosedur diganti sebelum baris masuk ke tabel.
     SET NEW.harga_satuan = harga;
     SET NEW.subtotal = nilai;
 END$$
 
--- J dan R mengurangi saldo setelah detail tersimpan. Kunci barang lebih dulu
--- agar setiap transaksi membaca saldo terbaru, termasuk saat stok habis.
+-- Mutasi J untuk barang terjual
+-- NEW.jumlah adalah banyaknya unit pada satu baris produk. Menjual dua unit
+-- sekaligus menghasilkan satu mutasi dengan keluar = 2 untuk produk tersebut.
 CREATE TRIGGER trg_stok_penjualan
 AFTER INSERT ON detail_penjualan
 FOR EACH ROW
 BEGIN
     DECLARE barang_terkunci INT;
     DECLARE saldo_awal INT;
+    -- Dua pembeli bisa memilih unit terakhir. Kunci barang terlebih dahulu, lalu baca
+    -- saldo terbarunya agar transaksi kedua tidak memakai saldo sebelum penjualan pertama.
     SELECT idbarang INTO barang_terkunci FROM barang WHERE idbarang = NEW.idbarang FOR UPDATE;
-    -- Kunci saldo terbaru setelah baris barang terkunci. Saldo awal barang baru adalah nol.
     SET saldo_awal = COALESCE((
         SELECT k.stock FROM kartu_stok k WHERE k.idbarang = NEW.idbarang
         ORDER BY k.idkartu_stok DESC LIMIT 1 FOR UPDATE
     ), 0);
+    -- Jika saldo kurang, tolak detail ini. Transaksi pemanggil juga membatalkan
+    -- nota induk, detail lain, dan mutasi yang sempat dibuat pada nota yang sama.
     IF NEW.jumlah > saldo_awal THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Stok tidak cukup. Seluruh nota penjualan dibatalkan.';
     END IF;
+    -- Untuk J, idtransaksi menunjuk ke nomor nota penjualan yang mengurangi saldo.
     INSERT INTO kartu_stok (jenis_transaksi, masuk, keluar, stock, idtransaksi, idbarang)
     VALUES ('J', 0, NEW.jumlah, saldo_awal - NEW.jumlah, NEW.penjualan_idpenjualan, NEW.idbarang);
 END$$
 
+-- Mutasi R untuk barang yang kembali ke pemasok
+-- Retur ini mengurangi persediaan toko. Misalnya, saldo 1 menjadi 0 saat satu
+-- unit dikembalikan. sp_simpan_retur memeriksa batas retur dari penerimaan asal.
 CREATE TRIGGER trg_stok_retur
 AFTER INSERT ON detail_retur
 FOR EACH ROW
@@ -270,6 +320,7 @@ BEGIN
     IF NEW.idretur > 2147483647 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ID retur melebihi kapasitas referensi kartu stok.';
     END IF;
+    -- Telusuri barang melalui detail penerimaan dan pastikan induknya cocok dengan retur.
     SELECT b.idbarang INTO barang_id
     FROM detail_penerimaan d
     JOIN retur r ON r.idpenerimaan = d.idpenerimaan AND r.idretur = NEW.idretur
@@ -278,7 +329,7 @@ BEGIN
     IF barang_id IS NULL THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Detail retur tidak sesuai dengan penerimaan asal.';
     END IF;
-    -- Kunci saldo terbaru setelah baris barang terkunci. Saldo awal barang baru adalah nol.
+    -- Pemeriksaan berikut memakai saldo saat ini karena sebagian barang bisa sudah terjual.
     SET saldo_awal = COALESCE((
         SELECT k.stock FROM kartu_stok k WHERE k.idbarang = barang_id
         ORDER BY k.idkartu_stok DESC LIMIT 1 FOR UPDATE
@@ -290,6 +341,10 @@ BEGIN
     VALUES ('R', 0, NEW.jumlah, saldo_awal - NEW.jumlah, NEW.idretur, barang_id);
 END$$
 
+-- 5. Menyimpan pengadaan beserta detailnya
+-- Contoh isi p_items dari formulir pengadaan untuk dua unit barang nomor 10
+-- [{"idbarang":10,"jumlah":2,"harga_satuan":7000}]
+-- Satu panggilan membuat satu pengadaan. Setiap elemen daftar menjadi satu detail.
 CREATE PROCEDURE sp_simpan_pengadaan(IN p_iduser INT, IN p_idvendor INT, IN p_items JSON)
 MODIFIES SQL DATA
 BEGIN
@@ -297,7 +352,8 @@ BEGIN
     DECLARE jumlah_baris INT;
     DECLARE total_baris DECIMAL(24, 0);
 
-    -- Kalau detail gagal, nota pengadaan ikut dibatalkan.
+    -- Jika ada kesalahan, ROLLBACK membatalkan seluruh perubahan sejak START TRANSACTION.
+    -- RESIGNAL meneruskan pesan asli agar aplikasi bisa menjelaskan alasan kegagalan.
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
@@ -313,11 +369,15 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Pengelola atau pemasok aktif tidak ditemukan.';
     END IF;
 
+    -- JSON_TABLE mengubah daftar dari formulir menjadi baris. Jumlah ID unik yang
+    -- cocok dengan barang aktif harus sama dengan panjang daftar agar tidak ada duplikat.
     SELECT COUNT(DISTINCT j.idbarang) INTO jumlah_baris
     FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
         idbarang BIGINT PATH '$.idbarang'
     )) j
     JOIN barang b ON b.idbarang = j.idbarang AND b.status = 1;
+    -- FOR ORDINALITY mulai dari 1, sedangkan posisi elemen JSON mulai dari 0.
+    -- Karena itu, elemen pertama diperiksa dengan indeks i.pos - 1.
     IF jumlah_baris <> JSON_LENGTH(p_items) OR EXISTS (
         SELECT 1 FROM JSON_TABLE(p_items, '$[*]' COLUMNS (pos FOR ORDINALITY)) i
         WHERE COALESCE(JSON_TYPE(JSON_EXTRACT(p_items, CONCAT('$[', i.pos - 1, '].idbarang'))), '') <> 'INTEGER'
@@ -328,25 +388,33 @@ BEGIN
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Barang pengadaan harus aktif, unik, dan punya jumlah serta harga yang valid.';
     END IF;
+    -- Simpan induk dulu. LAST_INSERT_ID() mengambil ID baru pada koneksi ini
+    -- sehingga transaksi pengguna lain tidak bisa tertukar dengan pengadaan kita.
     INSERT INTO pengadaan (user_iduser, status, vendor_idvendor)
     VALUES (p_iduser, 'P', p_idvendor);
     SET pengadaan_id = LAST_INSERT_ID();
 
+    -- Semua detail memakai pengadaan_id yang sama sebagai foreign key.
+    -- Trigger mengganti sub_total awal 0 dengan harga beli dikalikan jumlah.
     INSERT INTO detail_pengadaan (harga_satuan, jumlah, sub_total, idbarang, idpengadaan)
     SELECT j.harga_satuan, j.jumlah, 0, j.idbarang, pengadaan_id
     FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
         idbarang INT PATH '$.idbarang', jumlah INT PATH '$.jumlah', harga_satuan INT PATH '$.harga_satuan'
     )) j;
+    -- Jumlahkan subtotal detail yang benar-benar tersimpan untuk mendapatkan total induk.
     SELECT SUM(sub_total) INTO total_baris FROM detail_pengadaan WHERE idpengadaan = pengadaan_id;
     IF total_baris > 2147483647 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Total pengadaan melebihi kapasitas nilai nota.';
     END IF;
     UPDATE pengadaan SET subtotal_nilai = total_baris, total_nilai = total_baris
     WHERE idpengadaan = pengadaan_id;
+    -- COMMIT menyimpan induk dan rincian bersama. ID hasil SELECT dipakai untuk membuka dokumen.
     COMMIT;
     SELECT pengadaan_id AS idpengadaan;
 END$$
 
+-- 6. Menerima dan mengesahkan pengadaan
+-- Prosedur pertama menyimpan draf dan rinciannya. Prosedur kedua mengesahkan draf.
 CREATE PROCEDURE sp_simpan_penerimaan(IN p_iduser INT, IN p_idpengadaan BIGINT, IN p_items JSON)
 MODIFIES SQL DATA
 BEGIN
@@ -360,6 +428,8 @@ BEGIN
         RESIGNAL;
     END;
 
+    -- Dengan READ COMMITTED, setiap SELECT biasa melihat perubahan transaksi lain
+    -- yang sudah di-COMMIT sebelum SELECT itu dimulai.
     SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
     START TRANSACTION;
     IF p_items IS NULL OR JSON_TYPE(p_items) <> 'ARRAY' OR JSON_LENGTH(p_items) NOT BETWEEN 1 AND 100 THEN
@@ -369,8 +439,8 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Akses pengelola diperlukan.';
     END IF;
 
-    -- Satu pengadaan hanya punya satu penerimaan. Kunci pesanan supaya
-    -- dua petugas tidak membuat draft dari pengadaan yang sama.
+    -- Jika dua permintaan membuat draf yang sama, permintaan kedua menunggu kunci
+    -- pada pengadaan. Sesudah itu, pemeriksaan berikut menolak draf ganda.
     BEGIN
         DECLARE CONTINUE HANDLER FOR NOT FOUND SET status_pengadaan = NULL;
         SELECT status INTO status_pengadaan FROM pengadaan WHERE idpengadaan = p_idpengadaan FOR UPDATE;
@@ -381,6 +451,7 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Pengadaan tidak tersedia atau sudah mempunyai penerimaan.';
     END IF;
 
+    -- Bandingkan jumlah baris, ID barang unik, dan kuantitasnya dengan pengadaan asal.
     SELECT COUNT(*) INTO jumlah_baris FROM detail_pengadaan WHERE idpengadaan = p_idpengadaan;
     IF jumlah_baris <> JSON_LENGTH(p_items) OR (
         SELECT COUNT(DISTINCT j.idbarang)
@@ -401,11 +472,13 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Daftar barang dan jumlah penerimaan harus sama dengan pengadaan.';
     END IF;
 
-    -- Draft mencatat barang yang tiba. Saldo baru berubah saat draft disahkan.
+    -- Status D menyimpan draf. Pada tahap ini kartu stok belum berubah.
     INSERT INTO penerimaan (status, idpengadaan, iduser)
     VALUES ('D', p_idpengadaan, p_iduser);
     SET penerimaan_id = LAST_INSERT_ID();
 
+    -- Pakai harga dari pengadaan bila harga terima tidak diisi. Hubungkan setiap
+    -- baris ke penerimaan yang baru dibuat menggunakan penerimaan_id.
     INSERT INTO detail_penerimaan (idpenerimaan, barang_idbarang, jumlah_terima, harga_satuan_terima, sub_total_terima)
     SELECT penerimaan_id, j.idbarang, j.jumlah, COALESCE(j.harga_satuan, d.harga_satuan), 0
     FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
@@ -417,6 +490,8 @@ BEGIN
     SELECT penerimaan_id AS idpenerimaan;
 END$$
 
+-- Pengesahan memicu trg_penerimaan_disahkan. Prosedur cukup mengubah status
+-- karena trigger tersebut sudah mencatat semua mutasi M dan menyelesaikan pengadaan.
 CREATE PROCEDURE sp_sahkan_penerimaan(IN p_iduser INT, IN p_idpenerimaan BIGINT)
 MODIFIES SQL DATA
 BEGIN
@@ -435,6 +510,7 @@ BEGIN
     -- masuk dalam transaksi yang sama dan kegagalan membatalkan pengesahan.
     UPDATE penerimaan SET status = 'S', iduser = p_iduser
     WHERE idpenerimaan = p_idpenerimaan AND status = 'D';
+    -- Bila tidak ada satu pun draf yang cocok, tidak ada stok yang boleh ditambahkan lagi.
     IF ROW_COUNT() <> 1 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penerimaan tidak ditemukan atau sudah disahkan.';
     END IF;
@@ -442,8 +518,9 @@ BEGIN
     SELECT p_idpenerimaan AS idpenerimaan;
 END$$
 
--- Pemanggil wajib membuka transaksi terlebih dahulu. Laravel menggabungkan
--- pencatatan nota dan pengiriman akses digital dalam satu transaksi yang sama.
+-- 7. Menyimpan penjualan dari kasir atau pembayaran web
+-- Kedua jalur memakai prosedur ini. OUT p_idpenjualan mengembalikan nomor nota.
+-- Pemanggil mengatur transaksi agar kegagalan pengiriman akses juga membatalkan penjualan.
 CREATE PROCEDURE sp_catat_penjualan(
     IN p_iduser INT, IN p_items JSON, IN p_margin_aktif TINYINT,
     IN p_persen DECIMAL(5,2), OUT p_idpenjualan INT
@@ -463,6 +540,8 @@ BEGIN
     DECLARE persen_nota DECIMAL(5,2);
     DECLARE subtotal_nota BIGINT DEFAULT 0;
     DECLARE dasar_nota BIGINT DEFAULT 0;
+    -- Ambil ID dan jumlah dari daftar belanja. Harga dasar dibaca dari master barang
+    -- ketika produk dikunci, sehingga harga yang dikirim browser tidak dipakai.
     DECLARE daftar_barang CURSOR FOR
         SELECT j.idbarang, j.jumlah
         FROM JSON_TABLE(p_items, '$[*]' COLUMNS (
@@ -474,6 +553,8 @@ BEGIN
     IF p_items IS NULL OR JSON_TYPE(p_items) <> 'ARRAY' OR JSON_LENGTH(p_items) NOT BETWEEN 1 AND 100 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penjualan harus berisi 1 sampai 100 barang.';
     END IF;
+    -- Periksa peran dari tabel user. ID 1 dan 4 di bawah adalah ID peran,
+    -- bukan nomor akun petugas. Satu peran kasir bisa dimiliki beberapa akun.
     BEGIN
         DECLARE CONTINUE HANDLER FOR NOT FOUND SET peran = NULL;
         SELECT idrole INTO peran FROM user WHERE iduser = p_iduser FOR SHARE;
@@ -481,6 +562,8 @@ BEGIN
     IF peran IS NULL OR peran NOT IN (1,4) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Penjualan hanya dapat dicatat pengelola atau kasir.';
     END IF;
+    -- Kasir wajib mengirim NULL untuk kedua parameter margin. Mengirim p_margin_aktif = 0
+    -- berarti meminta margin dimatikan. Prosedur menolak permintaan ini dari kasir.
     IF peran = 4 AND (p_margin_aktif IS NOT NULL OR p_persen IS NOT NULL) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Kasir hanya dapat memakai margin bawaan.';
     END IF;
@@ -497,7 +580,8 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Barang penjualan harus unik dan jumlahnya harus bilangan bulat positif.';
     END IF;
 
-    -- Jika parameter kosong, gunakan nilai bawaan. Status 0 adalah pilihan yang sah.
+    -- COALESCE memilih pengaturan terbaru hanya jika parameter bernilai NULL.
+    -- Pengelola dapat memasukkan 0 untuk mematikan tambahan harga khusus nota ini.
     BEGIN
         DECLARE CONTINUE HANDLER FOR NOT FOUND SET margin_id = NULL;
         SELECT idmargin_penjualan, COALESCE(p_margin_aktif, status), COALESCE(p_persen, persen)
@@ -511,6 +595,8 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Status margin harus 0 atau 1 dan persentase antara 0 dan 100.';
     END IF;
 
+    -- Salin kebijakan yang berlaku ke induk nota agar perubahan tarif berikutnya
+    -- tidak mengubah nilai transaksi yang sudah tercatat.
     INSERT INTO penjualan (iduser, idmargin_penjualan, margin_aktif, margin_persen)
     VALUES (p_iduser, margin_id, aktif_nota, persen_nota);
     SET p_idpenjualan = LAST_INSERT_ID();
@@ -522,6 +608,8 @@ BEGIN
         IF selesai THEN
             LEAVE jual_barang;
         END IF;
+        -- Handler di blok ini menangani produk yang tidak ditemukan secara terpisah
+        -- dari kondisi akhir cursor. Layanan konsultasi diproses lewat WhatsApp.
         BEGIN
             DECLARE CONTINUE HANDLER FOR NOT FOUND SET dasar_item = NULL;
             SELECT b.harga, b.nama, b.idtoko, t.nama
@@ -537,7 +625,8 @@ BEGIN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Produk tidak tersedia atau perlu konsultasi terlebih dahulu.';
         END IF;
 
-        -- Perubahan nama, harga, dan persentase berikutnya tidak mengubah struk ini.
+        -- Simpan salinan nama dan harga dasar untuk struk. Trigger BEFORE INSERT mengisi
+        -- harga_satuan dan subtotal, lalu trigger AFTER INSERT menulis mutasi J.
         INSERT INTO detail_penjualan (
             harga_satuan, jumlah, subtotal, penjualan_idpenjualan, idbarang,
             harga_dasar, nama_produk, idtoko, nama_toko
@@ -548,7 +637,8 @@ BEGIN
     END LOOP;
     CLOSE daftar_barang;
 
-    -- Trigger detail sudah membulatkan harga per unit dan menghitung subtotal baris.
+    -- Setelah seluruh detail berhasil, bandingkan total harga jual dengan total dasar.
+    -- Selisih ini adalah tambahan harga kotor sebelum memperhitungkan biaya lain.
     SELECT SUM(d.subtotal), SUM(CAST(d.harga_dasar AS SIGNED) * d.jumlah)
     INTO subtotal_nota, dasar_nota
     FROM detail_penjualan d WHERE d.penjualan_idpenjualan = p_idpenjualan;
@@ -559,11 +649,13 @@ BEGIN
         total_dasar = dasar_nota, nilai_margin = subtotal_nota - dasar_nota
     WHERE idpenjualan = p_idpenjualan;
 
-    -- Jika akses tidak cukup, pemanggil membatalkan nota beserta seluruh mutasi.
+    -- Saldo kartu dan ketersediaan akses diperiksa terpisah. Jika dua unit laku
+    -- tetapi hanya satu kode tersedia, pemanggil membatalkan seluruh nota.
     CALL sp_alokasi_akses(p_idpenjualan);
 END$$
 
--- Panggil prosedur ini dari panel petugas atau klien SQL untuk nota mandiri.
+-- Untuk penjualan mandiri dari klien SQL, prosedur ini membuka dan menutup transaksinya.
+-- Panel Laravel memakai sp_nota_manual di 06_web.sql karena TradeService membuka transaksi.
 CREATE PROCEDURE sp_simpan_penjualan(
     IN p_iduser INT, IN p_items JSON, IN p_margin_aktif TINYINT, IN p_persen DECIMAL(5,2)
 )
@@ -582,6 +674,8 @@ BEGIN
     SELECT penjualan_id AS idpenjualan;
 END$$
 
+-- 8. Menyimpan retur beserta detailnya
+-- Setiap baris retur harus mengacu ke detail dari penerimaan sah yang sama.
 CREATE PROCEDURE sp_simpan_retur(IN p_iduser INT, IN p_idpenerimaan BIGINT, IN p_items JSON)
 MODIFIES SQL DATA
 BEGIN
@@ -617,6 +711,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM user WHERE iduser = p_iduser AND idrole = 1) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Akses pengelola diperlukan.';
     END IF;
+    -- Kunci penerimaan agar dua retur bersamaan tidak memakai sisa kuantitas yang sama.
     BEGIN
         DECLARE CONTINUE HANDLER FOR NOT FOUND SET status_penerimaan = NULL;
         SELECT status INTO status_penerimaan FROM penerimaan WHERE idpenerimaan = p_idpenerimaan FOR UPDATE;
@@ -641,6 +736,7 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Detail retur harus unik, berasal dari penerimaan ini, dan punya alasan serta jumlah valid.';
     END IF;
 
+    -- Buat satu induk retur. Tiap baris yang lolos pemeriksaan akan memakai retur_id ini.
     INSERT INTO retur (idpenerimaan, iduser) VALUES (p_idpenerimaan, p_iduser);
     SET retur_id = LAST_INSERT_ID();
     OPEN detail;
@@ -649,12 +745,14 @@ BEGIN
         IF selesai THEN
             LEAVE retur_barang;
         END IF;
-        -- Penerimaan asal sudah dikunci. Trigger memeriksa saldo barang secara terpisah.
+        -- Contoh penerimaan 5 unit dengan 2 unit sudah diretur. Dari dokumen ini tersisa
+        -- maksimal 3 unit untuk diretur. Trigger juga memeriksa saldo aktual barang.
         SELECT COALESCE(SUM(d.jumlah), 0) INTO jumlah_pernah_diretur
         FROM detail_retur d WHERE d.iddetail_penerimaan = detail_id;
         IF jumlah_pernah_diretur + jumlah_item > jumlah_diterima THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Jumlah retur melebihi sisa penerimaan.';
         END IF;
+        -- Penyimpanan detail otomatis memicu trg_stok_retur untuk mencatat mutasi R.
         INSERT INTO detail_retur (jumlah, alasan, idretur, iddetail_penerimaan)
         VALUES (jumlah_item, alasan_retur, retur_id, detail_id);
     END LOOP;
@@ -664,4 +762,5 @@ BEGIN
     SELECT retur_id AS idretur;
 END$$
 
+-- Kembalikan pemisah perintah ke titik koma untuk skrip selanjutnya.
 DELIMITER ;

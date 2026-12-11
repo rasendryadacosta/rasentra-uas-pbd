@@ -19,6 +19,8 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Stok demo hanya boleh dibuat pada skema UAS tanpa transaksi.';
     END IF;
 
+    -- Delapan produk masing-masing berjumlah lima unit. Produk ID 3 (Room Zoom)
+    -- perlu konsultasi sehingga tidak ikut dalam pengadaan 40 unit ini.
     SET demo_items = '[
         {"idbarang":1,"jumlah":5,"harga_satuan":90000},
         {"idbarang":2,"jumlah":5,"harga_satuan":44545},
@@ -30,16 +32,22 @@ BEGIN
         {"idbarang":9,"jumlah":5,"harga_satuan":50000}
     ]';
 
-    -- Pas pengadaan dibuat, ambil ID-nya untuk draft penerimaan.
-    -- Nota ini menjadi satu-satunya pengadaan pada skema demo yang bersih.
+    -- Dua angka 1 mewakili ID pengelola dan ID vendor. Satu panggilan ini
+    -- menyimpan satu pengadaan beserta delapan baris detail dari daftar JSON.
     CALL sp_simpan_pengadaan(1, 1, demo_items);
+    -- Sebelum demo belum ada transaksi, jadi hanya ada satu pengadaan.
+    -- ID-nya menghubungkan draf penerimaan dengan dokumen yang baru dibuat.
     SELECT idpengadaan INTO demo_pengadaan FROM pengadaan ORDER BY idpengadaan DESC LIMIT 1;
     CALL sp_simpan_penerimaan(1, demo_pengadaan, demo_items);
     SELECT idpenerimaan INTO demo_penerimaan FROM penerimaan WHERE idpengadaan = demo_pengadaan;
+    -- Pengesahan mengubah status D ke S. Trigger menulis delapan mutasi M,
+    -- masing-masing bersaldo lima. Isi akses digital fiktif disiapkan terpisah
+    -- lewat php artisan rasentra:demo setelah seluruh skrip 01–07 terpasang.
     CALL sp_sahkan_penerimaan(1, demo_penerimaan);
 END$$
 
 DELIMITER ;
 
 CALL sp_demo_stok_sekali();
+-- Hapus prosedur bantu setelah dipakai. Dokumen dan kartu stok tetap tersimpan.
 DROP PROCEDURE sp_demo_stok_sekali;

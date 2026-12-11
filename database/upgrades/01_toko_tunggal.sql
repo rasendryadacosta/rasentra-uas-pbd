@@ -1,6 +1,7 @@
 -- Hanya untuk instalasi Rasentra lama dengan dua toko contoh. Cadangkan database
 -- beserta routine dan trigger, lalu jalankan saat tidak ada transaksi berjalan.
--- Instalasi baru langsung memakai database/sql/01_schema.sql sampai 05.
+-- Instalasi baru menggunakan skrip 01 sampai 07 di database/sql.
+-- Migrasi lama ini mendahului 02_peran_kasir.sql. Jangan jalankan setelah kasir dibuat.
 USE `rasentra-uas-pbd`;
 DELIMITER $$
 DROP PROCEDURE IF EXISTS sp_migrasi_rasentra_tunggal$$
@@ -17,6 +18,8 @@ BEGIN
 
     SET cek_fk=@@SESSION.FOREIGN_KEY_CHECKS;
     START TRANSACTION;
+    -- Validasi pemilik dan peran lama sebelum mengubah data. Syarat berikut
+    -- hanya cocok untuk skema lama dengan peran pengelola, penjual, dan pembeli.
     IF (SELECT COUNT(*) FROM user WHERE idrole = 1) <> 1
         OR NOT EXISTS (SELECT 1 FROM user WHERE iduser = 1 AND idrole = 1)
         OR EXISTS (SELECT 1 FROM user WHERE idrole NOT IN (1, 2, 3)) THEN
@@ -29,6 +32,7 @@ BEGIN
         -- Jika data sudah tergabung, cukup pastikan batasan skema terpasang.
         COMMIT;
     ELSE
+        -- Cocokkan ID, nama toko, dan akun dengan data contoh sebelum menghapus penjual lama.
         IF (SELECT COUNT(*) FROM toko) <> 2
             OR NOT EXISTS (SELECT 1 FROM toko WHERE idtoko=1 AND iduser=2 AND nama='Studio Digital')
             OR NOT EXISTS (SELECT 1 FROM toko WHERE idtoko=2 AND iduser=3 AND nama='Ruang Kreatif')
@@ -42,6 +46,8 @@ BEGIN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Samakan kontak dan bedakan nama produk yang kembar terlebih dahulu.';
         END IF;
         SELECT MAX(NULLIF(whatsapp, '')) INTO nomor FROM toko;
+        -- Satukan produk di toko nomor 1 dengan mengubah foreign key toko.
+        -- ID barang tetap sama sehingga riwayat persediaan masih bisa ditelusuri.
         UPDATE toko SET iduser=1, nama='Rasentra', whatsapp=nomor WHERE idtoko=1;
         UPDATE barang SET idtoko=1 WHERE idtoko=2;
         UPDATE barang SET deskripsi='Sewa ruang rapat daring. Diskusikan tanggal, durasi, dan kapasitas peserta dengan Rasentra sebelum memesan.'
@@ -52,6 +58,8 @@ BEGIN
             SET i.idtoko=1, i.nama_toko=IF(p.status='menunggu','Rasentra',i.nama_toko)
             WHERE i.idtoko=2 OR p.status='menunggu';
         UPDATE detail_penjualan SET idtoko=1 WHERE idtoko=2;
+        -- Setelah referensi dipindahkan, hapus toko kedua dan akun penjual contoh.
+        -- Akun pembeli tetap dipertahankan.
         DELETE FROM toko WHERE idtoko=2 AND iduser=3;
         DELETE FROM user WHERE idrole=2 AND iduser IN (2,3);
         DELETE FROM role WHERE idrole=2;
